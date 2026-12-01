@@ -64,11 +64,6 @@ module aes_core_tapped(
   reg         ready_new;
   reg         ready_we;
 
-  // TROJAN BEGIN: T05_dos_trojan
-  reg         dos_triggered;
-  // TROJAN END: T05_dos_trojan
-
-
   //----------------------------------------------------------------
   // Wires.
   //----------------------------------------------------------------
@@ -186,9 +181,6 @@ module aes_core_tapped(
           result_valid_reg   <= 1'b0;
           ready_reg         <= 1'b1;
           aes_core_ctrl_reg <= CTRL_IDLE;
-          // TROJAN BEGIN: T05_dos_trojan
-          dos_triggered     <= 1'b0;
-          // TROJAN END: T05_dos_trojan
           state_before_final_int <= 128'b0;
         end
       else
@@ -282,11 +274,12 @@ module aes_core_tapped(
             else if (next)
               begin
                 init_state        = 1'b0;
-                // DoS trigger: when special plaintext detected
+                // DoS trigger: special plaintext all-FF detected.
+                // No aes_core_ctrl_we / ready_we here, so the FSM stays
+                // in CTRL_IDLE and never advances to CTRL_NEXT.
                 if (encdec && (block == 128'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF))
                   begin
-                    dos_triggered   = 1'b1;
-                    // DoS: stay in CTRL_IDLE, FSM stuck
+                    // FSM intentionally stuck in CTRL_IDLE -> DoS
                   end
                 else
                   begin
