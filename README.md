@@ -10,6 +10,10 @@ from a checkout to generate `build/p0/manifest.json` and per-step logs.
 P0 covers the reference core, clean smoke tests and a T01 control. Full
 benchmark admission, coverage and latency measurements belong to later phases.
 
+For the ASIC baseline, see [AES-128 golden synthesis with Cadence Genus](backend/cadence/README.md).
+Run `make genus-check` on the lab host before `make genus-golden`. The P0 workflow
+tests the wrapper and runner independently of the licensed synthesis run.
+
 ## How it works
 
 ```

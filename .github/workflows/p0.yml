@@ -21,9 +21,16 @@ jobs:
       - name: Install simulation tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends iverilog python3-yaml verilator yosys
+          sudo apt-get install -y --no-install-recommends iverilog python3-yaml verilator yosys tcl
+      - name: Exercise the lab runner with Tcl stubs (no Cadence license or PDK)
+        run: python3 -m unittest discover -s scripts -p 'test_genus_golden.py'
       - name: Verify the golden wrapper at RTL and after generic synthesis
-        run: make test-baseline
+        timeout-minutes: 3
+        run: |
+          set -o pipefail
+          mkdir -p build/baseline
+          timeout 120s make test-baseline 2>&1 | tee build/baseline/test.log
+          test "$(grep -Fc '[PASS] AES-128 baseline: 50 external results' build/baseline/test.log)" = 2
       - name: Check snapshot, aliases, negative controls and Icarus smoke tests
         run: make p0
       - name: Run all 10,016 clean rows on Verilator
@@ -48,5 +55,6 @@ jobs:
           path: |
             build/p0/
             build/golden/*.log
+            build/baseline/*.log
             build/clean/regress.log
           retention-days: 14

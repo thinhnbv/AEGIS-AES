@@ -1,0 +1,9 @@
+# Functional, single-clock comparison only. Values are in ns.
+set_units -time ns
+create_clock -name clk -period @PERIOD@ [get_ports clk]
+set_input_delay  -clock clk -max @IO@ [get_ports {key* data_in*}]
+set_input_delay  -clock clk -min 0    [get_ports {key* data_in*}]
+set_output_delay -clock clk -max @IO@ [all_outputs]
+set_output_delay -clock clk -min 0    [all_outputs]
+# Asynchronous reset. Recovery/removal analysis is outside this baseline.
+set_false_path -from [get_ports rst_n]

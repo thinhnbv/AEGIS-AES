@@ -76,6 +76,8 @@ endif
 .PHONY: help p0 doctor check-vectors golden golden-check golden-upstream golden-vectors sim security gen-cfg regress regress-all fa-rate lint formal all-cases fpga campaign report clean demo-proof demo-proof-all
 
 help:
+	@echo 'make genus-check         - verify golden files, Genus path and GPDK inputs (no checkout)'
+	@echo 'make genus-golden        - run the AES-128 baseline in Genus (CORNER=typical PERIOD_NS=10)'
 	@echo 'make test-baseline       - simulate the AES-128 baseline before and after generic synthesis'
 	@echo 'make p0                  - record tool versions and check the baseline'
 	@echo 'make doctor              - report required and optional tools'
@@ -104,6 +106,17 @@ p0:
 doctor:
 	@python3 scripts/p0.py --doctor
 
+# Commercial tools run only on the lab host. Keep the runner usable without Make.
+PYTHON ?= python3
+CORNER ?= typical
+PERIOD_NS ?= 10
+GENUS_FLAGS = --corner "$(CORNER)" --period-ns "$(PERIOD_NS)" $(if $(filter 1,$(NO_LEF)),--no-lef)
+.PHONY: genus-check genus-golden
+genus-check:
+	@$(PYTHON) scripts/genus_golden.py --check $(GENUS_FLAGS)
+genus-golden:
+	@$(PYTHON) scripts/genus_golden.py $(GENUS_FLAGS)
+
 # A portable check for the exact top and source set used by Cadence.
 BASELINE_DIR = $(BUILD)/baseline
 BASELINE_TB = $(TB)/tb_aes128_golden_top.sv
@@ -113,7 +126,7 @@ test-baseline: golden-check
 	@mkdir -p $(BASELINE_DIR)
 	iverilog -g2012 -s tb_aes128_golden_top -o $(BASELINE_DIR)/rtl.vvp -f backend/cadence/golden.f $(BASELINE_TB)
 	vvp $(BASELINE_DIR)/rtl.vvp
-	yosys -q -l $(BASELINE_DIR)/yosys.log -p 'read_verilog $(BASELINE_SRC); synth -top aes128_golden_top -flatten -noabc; check -assert; write_verilog -noattr $(BASELINE_DIR)/generic.v'
+	yosys -q -l $(BASELINE_DIR)/yosys.log -p 'read_verilog $(BASELINE_SRC); hierarchy -check -top aes128_golden_top; proc; flatten; opt -full; memory -nomap; opt_clean; check -assert; write_verilog -noattr $(BASELINE_DIR)/generic.v'
 	iverilog -g2012 -s tb_aes128_golden_top -o $(BASELINE_DIR)/generic.vvp $(BASELINE_DIR)/generic.v $(BASELINE_TB)
 	vvp $(BASELINE_DIR)/generic.vvp
 

@@ -1,0 +1,124 @@
+# Tổng hợp AES-128 golden với Cadence Genus
+
+Mục tiêu của lần chạy đầu là tạo netlist đã map, kiểm tra ràng buộc và
+xác định nguồn dữ liệu diện tích. Giữ riêng kết quả từng lần chạy trong
+`build/cadence/genus/golden/`. Các file công nghệ và license ở lại máy lab.
+
+## 1. Chuẩn bị bản làm việc trên SSH
+
+Đăng nhập bằng tài khoản đã chạy thành công bài thử Genus. Tạo một checkout
+riêng để giữ nguyên các thư mục đang làm việc.
+
+```bash
+cd /home/thinh_work &&
+git clone --single-branch --branch verif/repro-baseline \
+  https://github.com/thinhnbv/AEGIS-AES.git AEGIS-AES-genus &&
+cd AEGIS-AES-genus &&
+git log -1 --oneline
+```
+
+Nếu đã clone vào thư mục này, kiểm tra `git remote -v` và `git status -sb`
+trong đó. Khi đúng repo, đúng nhánh và không có sửa đổi cục bộ, cập nhật
+bằng `git pull --ff-only origin verif/repro-baseline`.
+
+Máy lab không cần Internet sau khi có mã nguồn. Nếu không thể clone ở lab,
+chạy `git archive --format=tar.gz -o AEGIS-AES-genus.tar.gz origin/verif/repro-baseline`
+từ repo đã chạy `git fetch origin` trên máy cá nhân. Chuyển gói sang
+`/home/thinh_work` bằng SCP hoặc SFTP. Trong thư mục đó, dùng
+`mkdir AEGIS-AES-genus && tar -xzf AEGIS-AES-genus.tar.gz -C AEGIS-AES-genus`.
+Ghi lại SHA bằng `git rev-parse origin/verif/repro-baseline` trên máy cá nhân.
+Bản archive thiếu thông tin Git nên trường `git_commit` có thể trống.
+
+## 2. Kiểm tra môi trường
+
+```bash
+cd /home/thinh_work/AEGIS-AES-genus
+command -v genus
+python3 --version
+make --version | head -n 1
+export GPDK="$HOME/cadence/installs/DDI251/INNOVUS251/share/FoundationFlows/EXAMPLES/INNOVUS/DESIGN/GPDK/LIBS/GPDK045"
+make genus-check
+```
+
+Dùng Python từ 3.9 trở lên. Nếu cần chọn bản khác, thêm
+`PYTHON=python3.9` vào cả hai lệnh make. Không cần cài PyYAML, Yosys hay
+simulator để chạy Genus. Nếu thiếu make, dùng `python3 scripts/genus_golden.py --check`
+và `python3 scripts/genus_golden.py` cho hai bước tương ứng.
+
+Kiểm tra đường dẫn Genus, 13 file secworks đúng bản, 7 file đầu vào, metadata
+của `timing/typical.lib` và kích thước MACRO trong `gsclib045.lef`.
+`PREFLIGHT OK` xác nhận kiểm tra đầu vào. Bước này chưa gọi Genus hay mượn license.
+Nếu có cảnh báo thiếu `area` dương trong Liberty, vẫn có thể chạy để kiểm tra mapping.
+
+## 3. Tổng hợp ở corner typical
+
+```bash
+make genus-golden CORNER=typical PERIOD_NS=10
+```
+
+Script in `RUN_DIR=...` trước khi chạy Genus ở batch mode. Có thể mở thêm
+một phiên SSH để theo dõi bằng các lệnh sau. Dùng Ctrl+C để thoát tail.
+
+```bash
+cd /home/thinh_work/AEGIS-AES-genus
+RUN_DIR=$(cat build/cadence/genus/golden/last_run.txt)
+tail -f "$RUN_DIR/synthesis.log"
+```
+
+Mỗi lần chạy có thư mục mới. `last_run.txt` trỏ tới lần bắt đầu gần nhất,
+kể cả khi gặp lỗi. Khi chạy song song, dùng đúng đường dẫn `RUN_DIR` mà
+lệnh của bạn đã in. Sao lưu kết quả cần giữ trước khi dùng `make clean`.
+
+## 4. Đọc kết quả
+
+```bash
+RUN_DIR=$(cat build/cadence/genus/golden/last_run.txt)
+cat "$RUN_DIR/summary.json"
+head -n 24 "$RUN_DIR/area.rpt"
+head -n 30 "$RUN_DIR/gates.rpt"
+head -n 50 "$RUN_DIR/timing.rpt"
+head -n 55 "$RUN_DIR/qor.rpt"
+grep -E 'create_clock|set_(input|output)_delay' "$RUN_DIR/aes128_golden_top.sdc" | head -n 12
+```
+
+| Dấu hiệu | Cách xử lý |
+| --- | --- |
+| `status=RUN_COMPLETE` | Genus trả mã 0, có marker cuối, đủ báo cáo, đúng tên module và có clock trong SDC xuất ra. Xem thêm warning, cell chưa map, timing và diện tích. |
+| `status=FAILED` | Đọc `error` trong JSON và `tail -n 80 "$RUN_DIR/synthesis.log"`. Xử lý lỗi đầu tiên của Genus rồi chạy lại. |
+| `area_status=REPORTED` | Tổng ở bảng đầu `gates.rpt` dương. Đối chiếu với `Area mode`, đơn vị và tổng cell trong `area.rpt`. |
+| `REVIEW_ZERO` hoặc `REVIEW_FORMAT` | Diện tích bằng 0 hoặc parser không đọc được bảng. Không dùng số đó làm mẫu số tính overhead. |
+| `lef_footprint_um2` | Tổng số lượng từng loại cell nhân với chiều rộng và chiều cao MACRO từ LEF. Chỉ tính khi khớp mọi tên và tổng số cell. Giá trị này chưa gồm khoảng trống, routing hay diện tích core sau place & route. |
+| `REVIEW_SLACK` hoặc `REVIEW_NO_SLACK` | Kiểm tra path, đơn vị, clock period, slack, WNS/TNS và endpoint chưa ràng buộc. Marker hoàn tất không chứng minh timing đạt. |
+
+Netlist là `aes128_golden_top.v`. Giữ kèm `aes128_golden_top.sdc`, `input.sdc`,
+`sources.list`, bốn báo cáo, log và JSON chứa SHA của đầu vào. Giữ log gốc
+trong lab vì có thể chứa đường dẫn license. Khi chia sẻ lỗi chỉ trích các dòng
+liên quan và bỏ thông tin nội bộ.
+
+## 5. Phạm vi phép đo và các lần chạy bổ sung
+
+[Wrapper](../../rtl/baseline/aes128_golden_top.v) dùng `aes_core` secworks
+nguyên bản và cố định AES-128 encryption. [Filelist](golden.f) có sáu nguồn
+secworks để resolve hierarchy và một wrapper. Không có bus wrapper, testbench,
+monitor hoặc logic phản ứng của AEGIS. Kết quả bao gồm thanh ghi key/block và
+FSM giao tiếp. Khi so sánh overhead, giữ cùng giao diện chức năng, thư viện,
+corner, constraints, cách đo diện tích và flow cho cả hai bản.
+
+[SDC](golden.sdc.in) giả định một clock lý tưởng 10 ns (100 MHz), delay I/O
+tối đa 20% chu kỳ (2 ns mặc định), tối thiểu 0. Loại `rst_n` bất đồng bộ bằng
+false path. Chưa kiểm tra recovery/removal, tải ngoài, clock tree hay ký sinh
+sau routing. Chưa thể kết luận Fmax hoặc signoff từ lần chạy này.
+
+```bash
+# Mỗi lệnh tổng hợp lại độc lập, không phải MMMC trên một netlist.
+make genus-golden CORNER=slow PERIOD_NS=10
+make genus-golden CORNER=fast PERIOD_NS=10
+
+# Chỉ chẩn đoán khi cần cô lập lỗi đọc LEF hoặc so với bài thử Liberty-only.
+make genus-golden NO_LEF=1
+```
+
+Để kiểm tra wrapper riêng trên máy có Icarus và Yosys, chạy `make test-baseline`.
+Testbench so 50 kết quả qua cổng ngoài trên RTL và trên netlist generic
+sau tối ưu logic. CI dùng Tcl giả lập cho phần điều khiển Genus. Việc kiểm
+tra netlist đã map với model cell GPDK045 vẫn là bước riêng tại lab.

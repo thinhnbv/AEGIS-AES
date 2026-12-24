@@ -89,6 +89,10 @@ trên tín hiệu trong core. Ở P1 cần scoreboard tại cổng ngoài cho t�
 để kiểm cả valid thiếu, trễ hoặc lặp. T01 là phép thử đối chứng đã có.
 Mỗi case còn lại cần được chấm độc lập trước khi đưa vào kết quả nghiên cứu.
 
-P0 chưa xác nhận formal, UVM, coverage, timing hay layout. Khi có môi trường
-phần cứng, ghi riêng phiên bản và kết quả chạy thử Questa, Vivado cho ZC702
-và OpenLane 2 với Sky130. Giữ các kết quả này tách khỏi số đo mô phỏng.
+P0 chưa xác nhận formal, UVM, coverage, timing hay layout. CI chạy riêng
+`make test-baseline` cho 50 kết quả mã hóa trên RTL của wrapper golden và
+50 kết quả với netlist generic do Yosys tạo. Các phép thử Python/Tcl dùng
+dữ liệu giả lập để kiểm tra script. Xem [hướng dẫn chạy Genus tại lab](../backend/cadence/README.md)
+để tổng hợp AES-128 golden với GPDK045. Lưu kết quả của từng công cụ,
+thư viện và corner riêng. Không dùng kết quả CI để kết luận về timing
+hay diện tích ASIC.
