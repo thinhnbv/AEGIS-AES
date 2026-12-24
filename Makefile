@@ -76,6 +76,7 @@ endif
 .PHONY: help p0 doctor check-vectors golden golden-check golden-upstream golden-vectors sim security gen-cfg regress regress-all fa-rate lint formal all-cases fpga campaign report clean demo-proof demo-proof-all
 
 help:
+	@echo 'make test-baseline       - simulate the AES-128 baseline before and after generic synthesis'
 	@echo 'make p0                  - record tool versions and check the baseline'
 	@echo 'make doctor              - report required and optional tools'
 	@echo 'make golden              - pinned secworks tests + FIPS 197 B/C.1'
@@ -102,6 +103,19 @@ p0:
 
 doctor:
 	@python3 scripts/p0.py --doctor
+
+# A portable check for the exact top and source set used by Cadence.
+BASELINE_DIR = $(BUILD)/baseline
+BASELINE_TB = $(TB)/tb_aes128_golden_top.sv
+BASELINE_SRC = $(shell cat backend/cadence/golden.f)
+.PHONY: test-baseline
+test-baseline: golden-check
+	@mkdir -p $(BASELINE_DIR)
+	iverilog -g2012 -s tb_aes128_golden_top -o $(BASELINE_DIR)/rtl.vvp -f backend/cadence/golden.f $(BASELINE_TB)
+	vvp $(BASELINE_DIR)/rtl.vvp
+	yosys -q -l $(BASELINE_DIR)/yosys.log -p 'read_verilog $(BASELINE_SRC); synth -top aes128_golden_top -flatten -noabc; check -assert; write_verilog -noattr $(BASELINE_DIR)/generic.v'
+	iverilog -g2012 -s tb_aes128_golden_top -o $(BASELINE_DIR)/generic.vvp $(BASELINE_DIR)/generic.v $(BASELINE_TB)
+	vvp $(BASELINE_DIR)/generic.vvp
 
 golden:
 	@python3 scripts/golden.py all

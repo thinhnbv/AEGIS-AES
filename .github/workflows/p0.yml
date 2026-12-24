@@ -22,6 +22,8 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends iverilog python3-yaml verilator yosys
+      - name: Verify the golden wrapper at RTL and after generic synthesis
+        run: make test-baseline
       - name: Check snapshot, aliases, negative controls and Icarus smoke tests
         run: make p0
       - name: Run all 10,016 clean rows on Verilator
