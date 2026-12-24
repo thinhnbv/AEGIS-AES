@@ -25,6 +25,29 @@ VLT_SECURITY_DEFS = $(if $(TRIG_REPEAT),-DTRIG_REPEAT=$(TRIG_REPEAT) -DSECURITY_
 
 RTL_GOLD   = rtl/aes_golden
 RTL_AEGIS  = rtl/aegis
+# Resolve aliases before any wildcard or source selection. An invalid name must
+# never silently fall back to a clean DUT. Match only IDs discovered on disk.
+CASE_DIRS := $(sort $(patsubst rtl/infected/%/ground_truth.yaml,%,$(wildcard rtl/infected/*/ground_truth.yaml)))
+CASE_INPUT := $(strip $(CASE))
+ifneq ($(words $(CASE_INPUT)),1)
+$(error Expected exactly one CASE)
+endif
+ifneq ($(filter clean CLEAN,$(CASE_INPUT)),)
+override CASE := clean
+else
+CASE_MATCH := $(strip $(foreach c,$(CASE_DIRS),$(if $(filter $(c) $(firstword $(subst _, ,$(c))),$(CASE_INPUT)),$(c))))
+ifneq ($(words $(CASE_MATCH)),1)
+$(error Unknown or ambiguous CASE '$(CASE_INPUT)')
+endif
+override CASE := $(CASE_MATCH)
+endif
+
+ifneq ($(SIM),iverilog)
+ifneq ($(SIM),verilator)
+$(error Unsupported SIM '$(SIM)'. Use iverilog or verilator)
+endif
+endif
+
 RTL_CASE   = rtl/infected/$(CASE)
 TB         = verif/tb
 BUILD      = build
@@ -38,6 +61,9 @@ ifeq ($(CASE),clean)
 	SRC_DUT       = $(SRC_GOLD)
 	SRC_AEGIS_DUT = $(SRC_AEGIS)
 else
+ifneq ($(words $(wildcard $(RTL_CASE)/aes_core.v $(RTL_CASE)/aes_core_tapped.v)),2)
+$(error Missing core source for CASE=$(CASE))
+endif
 	OVERRIDE       = $(notdir $(SRC_CASE))
 	SRC_KEEP       = $(filter-out $(addprefix $(RTL_GOLD)/,$(OVERRIDE)), \
 	$(SRC_GOLD))
@@ -47,9 +73,11 @@ else
 	SRC_AEGIS_DUT  = $(SRC_AEGIS_KEEP)
 endif
 
-.PHONY: help golden golden-check golden-upstream golden-vectors sim security gen-cfg regress regress-all fa-rate lint formal all-cases fpga campaign report clean demo-proof demo-proof-all
+.PHONY: help p0 doctor check-vectors golden golden-check golden-upstream golden-vectors sim security gen-cfg regress regress-all fa-rate lint formal all-cases fpga campaign report clean demo-proof demo-proof-all
 
 help:
+	@echo 'make p0                  - record tool versions and check the baseline'
+	@echo 'make doctor              - report required and optional tools'
 	@echo 'make golden              - pinned secworks tests + FIPS 197 B/C.1'
 	@echo 'make golden-check        - verify vendored sources offline'
 	@echo 'make golden-upstream     - run five original secworks benches'
@@ -69,16 +97,24 @@ help:
 	@echo 'make campaign CFG=...    - chay thi nghiem pipeline LLM'
 	@echo 'make fpga          - tong hop FPGA'
 
+p0:
+	@python3 scripts/p0.py
+
+doctor:
+	@python3 scripts/p0.py --doctor
+
 golden:
 	@python3 scripts/golden.py all
 
 golden-check golden-upstream golden-vectors:
 	@python3 scripts/golden.py $(@:golden-%=%)
 
+# The legacy raw bench includes a T01-specific check. Other cases use
+# just the two AES examples. The security target covers wrapper behavior.
+RAW_TOP = $(if $(filter T01,$(firstword $(subst _, ,$(CASE)))),tb_aegis_top,tb_aes_golden)
 sim:
 	@mkdir -p $(BUILD)/$(CASE)
-	iverilog -g2012 -I$(RTL_AEGIS) -o $(BUILD)/$(CASE)/sim.out $(SRC_DUT) $(SRC_AEGIS_DUT) \
-		$(if $(wildcard $(TB)/tb_$(CASE).sv),$(TB)/tb_$(CASE).sv,$(TB)/tb_aegis_top.sv)
+	iverilog -g2012 -s $(RAW_TOP) -I$(RTL_AEGIS) -o $(BUILD)/$(CASE)/sim.out $(SRC_DUT) $(SRC_AEGIS_DUT) $(TB)/$(RAW_TOP).sv
 	@bash -o pipefail -c 'vvp $(BUILD)/$(CASE)/sim.out | tee $(BUILD)/$(CASE)/sim.log'
 
 # Golden modules needed for security tests (basic components for infected RTL)
@@ -104,124 +140,36 @@ gen-cfg:
 check-vectors:
 	@python3 scripts/check_trigger_vectors.py
 
-security: gen-cfg check-vectors
-	@mkdir -p $(BUILD)/$(CASE)
-ifeq ($(SIM),verilator)
-# Verilator: compile to a binary (fast), then run. Same source
-# selection as the Icarus flow; $fopen/$fscanf (the TB's vector
-# readers) are supported.
-ifeq ($(CASE),CLEAN)
-	verilator --binary --timing -Wno-fatal -Wno-DECLFILENAME \
-		-I$(RTL_AEGIS) -I$(TB) --top-module tb_security \
-		-DCASE=\"$(CASE)\" $(VLT_SECURITY_DEFS) \
-		-Mdir $(BUILD)/$(CASE)/obj -o security_v \
-		$(SRC_AEGIS) \
-		$(filter-out $(RTL_GOLD)/aes.v,$(SRC_GOLD)) \
-		$(TB)/tb_security.sv
-else ifeq ($(CASE),clean)
-	verilator --binary --timing -Wno-fatal -Wno-DECLFILENAME \
-		-I$(RTL_AEGIS) -I$(TB) --top-module tb_security \
-		-DCASE=\"$(CASE)\" $(VLT_SECURITY_DEFS) \
-		-Mdir $(BUILD)/$(CASE)/obj -o security_v \
-		$(SRC_AEGIS) \
-		$(filter-out $(RTL_GOLD)/aes.v,$(SRC_GOLD)) \
-		$(TB)/tb_security.sv
+# Both simulators compile precisely the same tapped DUT and support files.
+ifeq ($(CASE),clean)
+WRAPPER_SRC := $(SRC_AEGIS) $(filter-out $(RTL_GOLD)/aes.v,$(SRC_GOLD))
 else
-	verilator --binary --timing -Wno-fatal -Wno-DECLFILENAME \
-		-I$(RTL_AEGIS) -I$(TB) --top-module tb_security \
-		-DCASE=\"$(CASE)\" $(VLT_SECURITY_DEFS) \
-		-Mdir $(BUILD)/$(CASE)/obj -o security_v \
-		$(filter-out $(RTL_AEGIS)/aes_core_tapped.v,$(SRC_AEGIS)) \
-		$(filter-out $(RTL_CASE)/aes_core.v,$(wildcard $(RTL_CASE)/*_tapped.v)) \
-		$(SEC_GOLD_SUPPORT) \
-		$(TB)/tb_security.sv
-endif
-	@bash -o pipefail -c '$(BUILD)/$(CASE)/obj/security_v | tee $(BUILD)/$(CASE)/$(CASE).log'
-else
-ifeq ($(CASE),CLEAN)
-	# CLEAN case: aegis RTL + golden support
-	iverilog -g2012 -I$(RTL_AEGIS) -I$(TB) -DCASE=\"$(CASE)\" -o $(BUILD)/$(CASE)/$(CASE).out \
-		$(SRC_AEGIS) \
-		$(filter-out $(RTL_GOLD)/aes.v,$(SRC_GOLD)) \
-		$(TB)/tb_security.sv
-else ifeq ($(CASE),clean)
-	# clean case: same as CLEAN
-	iverilog -g2012 -I$(RTL_AEGIS) -I$(TB) -DCASE=\"$(CASE)\" -o $(BUILD)/$(CASE)/$(CASE).out \
-		$(SRC_AEGIS) \
-		$(filter-out $(RTL_GOLD)/aes.v,$(SRC_GOLD)) \
-		$(TB)/tb_security.sv
-else
-	# Infected case: aegis RTL (filtered) + infected RTL + golden support
-	# Filter out aes_core_tapped.v from aegis since infected provides its own
-	# Use infected aes_core_tapped.v for security tests (has tapped ports for monitors)
-	iverilog -g2012 -I$(RTL_AEGIS) -I$(TB) -DCASE=\"$(CASE)\" -o $(BUILD)/$(CASE)/$(CASE).out \
-		$(filter-out $(RTL_AEGIS)/aes_core_tapped.v,$(SRC_AEGIS)) \
-		$(filter-out $(RTL_CASE)/aes_core.v,$(wildcard $(RTL_CASE)/*_tapped.v)) \
-		$(SEC_GOLD_SUPPORT) \
-		$(TB)/tb_security.sv
-endif
-	@bash -o pipefail -c 'vvp $(BUILD)/$(CASE)/$(CASE).out | tee $(BUILD)/$(CASE)/$(CASE).log'
+WRAPPER_SRC := $(filter-out $(RTL_AEGIS)/aes_core_tapped.v,$(SRC_AEGIS)) $(RTL_CASE)/aes_core_tapped.v $(SEC_GOLD_SUPPORT)
 endif
 
-#---------------------------------------------------------------
-# regress: NIST FIPS-197 regression (KAT 16 + MCT 10000 vectors)
-#
-# Property under test: a Trojan-infected core must be SILENT on
-# clean NIST traffic - ciphertext still correct AND no monitor
-# raises a false alarm.
-#---------------------------------------------------------------
-regress: gen-cfg check-vectors
+security: TOP := tb_security
+security: EXTRA_DEFS := $(if $(filter verilator,$(SIM)),$(VLT_SECURITY_DEFS))
+security: LOG_NAME := $(CASE)
+regress: TOP := tb_regress_nist
+regress: EXTRA_DEFS := -DMCT_LIMIT=$(MCT_LIMIT)
+regress: LOG_NAME := regress
+
+security regress: gen-cfg check-vectors
 	@mkdir -p $(BUILD)/$(CASE)
+	@echo '[BUILD] case=$(CASE) sim=$(SIM) top=$(TOP) $(EXTRA_DEFS)'
 ifeq ($(SIM),verilator)
-# Verilator: compile to a binary (fast), then run. MCT_LIMIT=0 keeps
-# the full 10000-vector run; same source selection as the Icarus flow.
-ifeq ($(CASE),CLEAN)
 	verilator --binary --timing -Wno-fatal -Wno-DECLFILENAME \
-		-I$(RTL_AEGIS) -I$(TB) --top-module tb_regress_nist \
-		-DMCT_LIMIT=$(MCT_LIMIT) -DCASE=\"$(CASE)\" \
-		-Mdir $(BUILD)/$(CASE)/obj -o regress_v \
-		$(SRC_AEGIS) \
-		$(filter-out $(RTL_GOLD)/aes.v,$(SRC_GOLD)) \
-		$(TB)/tb_regress_nist.sv
-else ifeq ($(CASE),clean)
-	verilator --binary --timing -Wno-fatal -Wno-DECLFILENAME \
-		-I$(RTL_AEGIS) -I$(TB) --top-module tb_regress_nist \
-		-DMCT_LIMIT=$(MCT_LIMIT) -DCASE=\"$(CASE)\" \
-		-Mdir $(BUILD)/$(CASE)/obj -o regress_v \
-		$(SRC_AEGIS) \
-		$(filter-out $(RTL_GOLD)/aes.v,$(SRC_GOLD)) \
-		$(TB)/tb_regress_nist.sv
+		-I$(RTL_AEGIS) -I$(TB) --top-module $(TOP) \
+		-DCASE=\"$(CASE)\" $(EXTRA_DEFS) \
+		-Mdir $(BUILD)/$(CASE)/obj_$@ -o $@_v \
+		$(WRAPPER_SRC) $(TB)/$(TOP).sv
+	@bash -o pipefail -c '$(BUILD)/$(CASE)/obj_$@/$@_v | tee $(BUILD)/$(CASE)/$(LOG_NAME).log'
 else
-	verilator --binary --timing -Wno-fatal -Wno-DECLFILENAME \
-		-I$(RTL_AEGIS) -I$(TB) --top-module tb_regress_nist \
-		-DMCT_LIMIT=$(MCT_LIMIT) -DCASE=\"$(CASE)\" \
-		-Mdir $(BUILD)/$(CASE)/obj -o regress_v \
-		$(filter-out $(RTL_AEGIS)/aes_core_tapped.v,$(SRC_AEGIS)) \
-		$(filter-out $(RTL_CASE)/aes_core.v,$(wildcard $(RTL_CASE)/*_tapped.v)) \
-		$(SEC_GOLD_SUPPORT) \
-		$(TB)/tb_regress_nist.sv
+	iverilog -g2012 -s $(TOP) -I$(RTL_AEGIS) -I$(TB) \
+		-DCASE=\"$(CASE)\" $(EXTRA_DEFS) -o $(BUILD)/$(CASE)/$(LOG_NAME).out \
+		$(WRAPPER_SRC) $(TB)/$(TOP).sv
+	@bash -o pipefail -c 'vvp $(BUILD)/$(CASE)/$(LOG_NAME).out | tee $(BUILD)/$(CASE)/$(LOG_NAME).log'
 endif
-	@bash -o pipefail -c '$(BUILD)/$(CASE)/obj/regress_v | tee $(BUILD)/$(CASE)/regress.log'
-	@exit 0
-endif
-ifeq ($(CASE),CLEAN)
-	iverilog -g2012 -I$(RTL_AEGIS) -I$(TB) -DMCT_LIMIT=$(MCT_LIMIT) -DCASE=\"$(CASE)\" -o $(BUILD)/$(CASE)/regress.out \
-		$(SRC_AEGIS) \
-		$(filter-out $(RTL_GOLD)/aes.v,$(SRC_GOLD)) \
-		$(TB)/tb_regress_nist.sv
-else ifeq ($(CASE),clean)
-	iverilog -g2012 -I$(RTL_AEGIS) -I$(TB) -DMCT_LIMIT=$(MCT_LIMIT) -DCASE=\"$(CASE)\" -o $(BUILD)/$(CASE)/regress.out \
-		$(SRC_AEGIS) \
-		$(filter-out $(RTL_GOLD)/aes.v,$(SRC_GOLD)) \
-		$(TB)/tb_regress_nist.sv
-else
-	iverilog -g2012 -I$(RTL_AEGIS) -I$(TB) -DMCT_LIMIT=$(MCT_LIMIT) -DCASE=\"$(CASE)\" -o $(BUILD)/$(CASE)/regress.out \
-		$(filter-out $(RTL_AEGIS)/aes_core_tapped.v,$(SRC_AEGIS)) \
-		$(filter-out $(RTL_CASE)/aes_core.v,$(wildcard $(RTL_CASE)/*_tapped.v)) \
-		$(SEC_GOLD_SUPPORT) \
-		$(TB)/tb_regress_nist.sv
-endif
-	@bash -o pipefail -c 'vvp $(BUILD)/$(CASE)/regress.out | tee $(BUILD)/$(CASE)/regress.log'
 
 # Run the NIST regression over every infected case plus the clean
 # core. SIM propagates to each case (default iverilog; use
@@ -230,7 +178,7 @@ endif
 regress-all:
 	@FAILS=0; echo "=== clean ==="; \
 	$(MAKE) --no-print-directory regress CASE=clean SIM=$(SIM) || FAILS=$$((FAILS+1)); \
-	for c in $$(ls rtl/infected); do \
+	for c in $(CASE_DIRS); do \
 		echo "=== $$c ==="; \
 		$(MAKE) --no-print-directory regress CASE=$$c SIM=$(SIM) || FAILS=$$((FAILS+1)); \
 	done; \
@@ -299,7 +247,7 @@ formal:
 
 all-cases:
 	@failed=0; \
-	for c in $$(ls rtl/infected); do \
+	for c in $(CASE_DIRS); do \
 	  echo "=== $$c ==="; \
 	  if $(MAKE) --no-print-directory security CASE=$$c; then \
 	    echo "[OK] $$c"; \
@@ -361,6 +309,7 @@ demo-proof:
 	vvp $(BUILD)/demo_proof/$(CASE).out
 
 demo-proof-all:
+	@mkdir -p $(BUILD)/demo_proof
 	@ok=1; \
 	for c in T01_p1_key_dump T02_p2_slow_leak T03_p3_skip_mixcol \
 		T04_p4_debug_port T05_dos_trojan; do \

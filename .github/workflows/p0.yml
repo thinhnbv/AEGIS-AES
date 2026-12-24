@@ -15,15 +15,28 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Install simulation tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends iverilog python3-yaml
-      - name: Run pinned golden tests
-        run: make golden
-      - name: Show test summaries on failure
-        if: failure()
-        run: tail -n 25 build/golden/*.log
+          sudo apt-get install -y --no-install-recommends iverilog python3-yaml verilator yosys
+      - name: Check snapshot, aliases, negative controls and Icarus smoke tests
+        run: make p0
+      - name: Verify no tracked files changed
+        run: git diff --exit-code
+      - name: Smoke test the alternate simulator
+        run: make regress CASE=clean SIM=verilator MCT_LIMIT=2
+      - name: Check golden elaboration
+        run: yosys -q -p 'read_verilog rtl/aes_golden/*.v; hierarchy -check -top aes_core; proc; check -assert'
+      - name: Keep the P0 report and test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p0-evidence
+          path: |
+            build/p0/
+            build/golden/*.log
+            build/clean/regress.log
+          retention-days: 14

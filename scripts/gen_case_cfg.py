@@ -80,7 +80,7 @@ def parse_latency(value):
 
 def write_cfg(path, case_id, mask, checker_list, latency_text, latency_cycles,
               silent, trigger_repeat, trigger_seq):
-    with open(path, "w", encoding="utf-8") as fp:
+    with open(path, "w", encoding="utf-8", newline="\n") as fp:
         fp.write("[case]\n")
         fp.write(f"case_id = {case_id}\n")
         fp.write(f"expected_mask = {mask:02x}\n")
@@ -104,7 +104,9 @@ def main():
             with open(gt_path, "r", encoding="utf-8") as fp:
                 data = yaml.safe_load(fp)
 
-            case_id = data.get("case_id") or os.path.basename(root)
+            case_id = data.get("case_id")
+            if case_id != os.path.basename(root):
+                raise ValueError(f"case_id must match its directory in {gt_path}")
 
             # detection.expected_checker is either "KLG" or a YAML list.
             checker = data.get("detection", {}).get("expected_checker", "")
@@ -115,7 +117,11 @@ def main():
 
             mask = 0
             for c in checker_list:
-                mask |= MASK_MAP.get(c, 0)
+                if c not in MASK_MAP:
+                    raise ValueError(f"Unknown checker {c} in {gt_path}")
+                mask |= MASK_MAP[c]
+            if not mask:
+                raise ValueError(f"Missing expected checker in {gt_path}")
 
             latency_text, latency_cycles = parse_latency(
                 data.get("detection", {}).get("expected_latency", ""))

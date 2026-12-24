@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Run the full NIST MCT regression (10,000 vectors) on the clean core,
 # plus the T02 security case, and capture the output.
-set -o pipefail
+set -euo pipefail
 
-cd /home/thinhnbv/aegis-aes || exit 1
+cd "$(dirname "$0")/.."
 
 echo "=== STEP 1: regenerate case configs ==="
 python3 scripts/gen_case_cfg.py 2>&1 | tail -5
