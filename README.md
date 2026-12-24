@@ -5,9 +5,10 @@ core with a set of hardware security monitors that detect malicious modification
 (hardware Trojans) in real time, while the core's standard AES functionality remains
 verifiably intact (checked against NIST FIPS-197 vectors).
 
-The repo contains both the intentional "infected" core variants — each with a
-documented ground-truth contract — and the verification infrastructure that proves
-the monitors catch every one of them.
+Start with [P0 reproducible baseline](docs/P0_BASELINE.md). Run `make p0`
+from a checkout to generate `build/p0/manifest.json` and per-step logs.
+P0 covers the reference core, clean smoke tests and a T01 control. Full
+benchmark admission, coverage and latency measurements belong to later phases.
 
 ## How it works
 
@@ -18,11 +19,13 @@ Layer 1 — Reference AES core (rtl/aes_golden/)  secworks/aes, unmodified
 ```
 
 - `aegis_aes_top` wraps `aes_core_tapped`. Five monitors (KLG, FIC, RCM, RED, ORC)
-  run **in parallel with the datapath** (they add no latency to encryption); a
+  run **in parallel with the datapath**. The current clean test expects a
+  one-cycle delay between the core result and the external valid pulse. A
   Tamper Response Unit (TRU) aggregates their alarms and responds with
   `NORMAL -> SUSPECT -> LOCKDOWN`: key zeroization and output blocking, only
   cleared by a hard reset.
-- Five Trojan cases live in `rtl/infected/`. Each case ships a
+- `rtl/infected/` has eleven case directories. The original five are shown
+  below. Each case ships a
   `ground_truth.yaml` that specifies the trigger, payload, and which monitor(s)
   must detect it. `make gen-cfg` compiles these contracts into
   `verif/cfg/*.cfg`, which the testbenches read at runtime.
@@ -35,10 +38,9 @@ Layer 1 — Reference AES core (rtl/aes_golden/)  secworks/aes, unmodified
 | `T04_p4_debug_port` | Unauthorized debug port exposes internal state | FIC + RED | `00001010` |
 | `T05_dos_trojan` | Core hangs (denial of service) | RCM + RED | `00001100` |
 
-Verified results: all 5 cases are detected by their contracted monitors with
-zeroization + output blocking; the NIST FIPS-197 regression
-(10,016 vectors per case) passes with no false alarms; the measured false-alarm
-rate is 0 over 10⁶ valid encryptions.
+The [historical report](docs/REPO_GUIDE.md) covers the initial five cases.
+Use the per-commit P0 logs for the current smoke tests. The older false-alarm
+measurement is a separate experiment.
 
 ## Repository layout
 
@@ -47,7 +49,7 @@ rate is 0 over 10⁶ valid encryptions.
 | `rtl/aes_golden/` | Reference AES core (secworks/aes), kept unmodified |
 | `rtl/aegis/` | Security wrapper: monitors, TRU, and the tapped core interface |
 | `rtl/infected/` | Trojan case variants, each with `ground_truth.yaml` |
-| `verif/` | Testbenches, NIST vectors, generated case contracts, SVA, UVM env |
+| `verif/` | Testbenches, NIST vectors, generated case contracts, SVA, pinned upstream tests |
 | `fpga/` | Gowin GW5A-25 (ACG525) UART demo: plain AES and raw-vs-protected security demo |
 | `docs/` | Architecture, repo guide, testplan, and project roadmap |
 | `scripts/` | Vector generation, contract generation, validation helpers |
@@ -58,8 +60,8 @@ Detailed per-file notes, build steps, and known gotchas: [docs/REPO_GUIDE.md](do
 
 - Icarus Verilog ≥ 11 (`iverilog`/`vvp`) — simulation
 - Verilator ≥ 5.x — lint and the fast false-alarm benchmark
-- Python 3 — contract and vector tooling
-- ModelSim / Questa (Windows) — UVM + functional-coverage flow
+- Python 3.10+ with PyYAML, GNU Make, Bash and Git — P0 harness and contracts
+- Optional ModelSim / Questa (Windows) — future UVM and coverage work
 - Optional: [SymbiYosys](https://symbiyosys.com/) (`sby`) for formal checks
 
 All default targets run from the repository root.
@@ -67,32 +69,24 @@ All default targets run from the repository root.
 ## Quick start
 
 ```bash
-make golden                     # reference core still produces correct AES output
+make doctor                     # check the tools used by the baseline
+make p0                         # record evidence from the bounded smoke suite
+make golden                     # upstream tests and FIPS 197 Appendix B / C.1
 make regress CASE=clean         # NIST FIPS-197 regression (KAT + 10,000 MCT vectors, ~10 min)
 make regress CASE=clean MCT_LIMIT=100   # fast smoke test (~6 s)
 make security CASE=T01_p1_key_dump      # one Trojan case: trigger it, check the detectors
-make all-cases                  # all 5 Trojan cases (fails the target on any miss)
-make regress-all                # NIST regression on the clean core + all 5 cases
-make fa-rate SIM=verilator      # false-alarm rate over 10^6 valid encryptions (seconds on Verilator)
+make all-cases                  # security tests for all discovered cases
+make regress-all                # regression on clean + all discovered cases
+make fa-rate SIM=verilator      # default workload is 100 x 1,000 operations
 make lint                       # Verilator lint of the security wrapper
 make formal                     # SymbiYosys bounded model check of the SVA set
 ```
 
-## UVM verification environment (ModelSim)
+## UVM status
 
-A portable UVM testbench for the security wrapper lives in `verif/uvm/`
-(UVM 1.2 core pinned as a submodule). Run it on Windows with ModelSim:
-
-```bat
-vsim -c -do "set aegis_case clean; do verif/uvm/scripts/aegis_uvm.tcl; quit"
-vsim -c -do "set aegis_case T01_p1_key_dump; do verif/uvm/scripts/aegis_uvm.tcl; quit"
-```
-
-`aegis_case` accepts `clean`, `fa` (false-alarm rate), or any case name
-(`T01_p1_key_dump` … `T05_dos_trojan`). Functional coverage is collected with
-`-covd` and printed by `report coverage -functional`. See
-[verif/uvm/README.md](verif/uvm/README.md) for the full flow, the capability
-smoke test, and the coverage fallback.
+The current tree has no `verif/uvm/` checkout. A historical environment is
+available on [verif/uvm-modelsim](https://github.com/thinhnbv/AEGIS-AES/tree/07a90cef04e1451e64cc748377454f74f719fa26/verif/uvm).
+P0 uses self-checking Verilog/SystemVerilog benches and requires no UVM license.
 
 ## FPGA demo
 

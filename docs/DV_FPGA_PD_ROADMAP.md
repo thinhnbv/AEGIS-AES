@@ -34,19 +34,15 @@ While licensing is being repaired, proceed with M0, independent reference-vector
 generation, existing-test regression, and verification-plan development. Never
 silently skip unsupported assertions or coverage in the Questa acceptance run.
 
-## Current evidence and gaps
+## Baseline status
 
-- The design wraps an open-source secworks AES core configured for AES-128.
-- Existing security tests cover CLEAN and five deliberately injected Trojan cases.
-- `ground_truth.yaml` and generated configs define expected detectors.
-- The security testbench does not yet enforce the detection-latency contract.
-- `make all-cases` masks failures with `|| true`.
-- Some vector aliases are checked out as files containing filenames. Test setup
-  needs portable alias resolution before a fresh-checkout regression is reliable.
-- Make targets reference missing `verif/sva`, `backend/openlane`, and `platform`
-  content. Target names alone are not evidence of completed flows.
-- The wrapper uses a hierarchical FSM tap. Replace it with an explicit port for
-  portable synthesis and maintain one authoritative RTL source list.
+[P0](P0_BASELINE.md) is the current entry point. It verifies the pinned
+secworks sources, checks alias and simulator selection, and records smoke
+results for clean and T01. The 11 benchmark directories still require
+individual admission and verification. The tapped core exports an explicit
+FSM state. Security and regression sweeps propagate failed targets.
+SVA and platform sources are present. Detection latency, functional
+coverage, checker equivalence and backend signoff remain separate work.
 
 ## M0: specification and reproducible baseline
 

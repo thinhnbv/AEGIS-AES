@@ -24,12 +24,20 @@ jobs:
           sudo apt-get install -y --no-install-recommends iverilog python3-yaml verilator yosys
       - name: Check snapshot, aliases, negative controls and Icarus smoke tests
         run: make p0
-      - name: Verify no tracked files changed
-        run: git diff --exit-code
-      - name: Smoke test the alternate simulator
-        run: make regress CASE=clean SIM=verilator MCT_LIMIT=2
+      - name: Run all 10,016 clean rows on Verilator
+        run: |
+          verilator --version
+          make regress CASE=clean SIM=verilator MCT_LIMIT=0
+          grep -Eq 'Functional PASS[[:space:]]*:[[:space:]]*10016$' build/clean/regress.log
+          grep -Eq 'Security alarms[[:space:]]*:[[:space:]]*0$' build/clean/regress.log
       - name: Check golden elaboration
-        run: yosys -q -p 'read_verilog rtl/aes_golden/*.v; hierarchy -check -top aes_core; proc; check -assert'
+        run: |
+          yosys -V
+          yosys -q -p 'read_verilog rtl/aes_golden/*.v; hierarchy -check -top aes_core; proc; check -assert'
+      - name: Verify generated configuration and checkout
+        run: |
+          git diff --exit-code
+          test -z "$(git ls-files --others --exclude-standard -- verif/cfg)"
       - name: Keep the P0 report and test logs
         if: always()
         uses: actions/upload-artifact@v4

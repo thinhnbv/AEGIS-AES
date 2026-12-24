@@ -37,7 +37,7 @@ def doctor():
     return info
 
 
-def run(report, name, args, *, cwd=ROOT, rejection=None, marker=None):
+def run(report, name, args, *, cwd=ROOT, rejection=None, marker=None, detail=None):
     """A negative control must fail for the intended reason."""
     log = OUT / (name + ".log")
     record = {"name": name, "argv": args, "log": log.name,
@@ -50,18 +50,35 @@ def run(report, name, args, *, cwd=ROOT, rejection=None, marker=None):
                               timeout=300)
     text = log.read_text(encoding="utf-8", errors="replace")
     record.update(exit_code=proc.returncode, seconds=round(time.monotonic() - start, 3))
+    if detail:
+        failure = (cwd / detail).read_text()
+        (OUT / f"{name}-vvp.log").write_text(failure)
+        text += failure
     if rejection:
         ok = proc.returncode != 0 and rejection in text
     else:
         ok = proc.returncode == 0 and (marker is None or marker in text)
     if not ok:
-        print(text[-2500:], file=sys.stderr)
+        print(text[-2000:], file=sys.stderr)
         raise ValueError(f"{name} failed its exit-code or output check. See {log}")
     record["passed"] = True
     if name == "golden":
         print(text, end="")
     print(f"[PASS] {name} (exit {proc.returncode})")
     return text
+
+
+def source_manifest():
+    # Hash working files too. A commit ID alone cannot describe local edits.
+    paths = [Path("Makefile"), Path("verif/secworks.lock.json")]
+    for folder, suffixes in (("rtl", {".v", ".vh", ".yaml"}),
+                             ("verif/tb", {".sv", ".vh", ".v"}),
+                             ("verif/tb_golden", {".v"}),
+                             ("verif/vectors", {".txt"}),
+                             ("scripts", {".py", ".sh"})):
+        paths.extend(p for p in Path(folder).rglob("*") if p.suffix in suffixes)
+    return {p.as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in sorted(paths)}
 
 
 def check_selection():
@@ -107,11 +124,8 @@ def negative_controls(report):
         key, block, expected = vector.read_text().split()
         vector.write_text(f"{key} {block} {int(expected, 16) ^ 1:032x}\n")
         run(report, "wrong-ciphertext", ["make", "golden-vectors"], cwd=stage,
-            rejection="returned non-zero exit status")
-        failure = (stage / "build/golden/tb_aes_golden.log").read_text()
-        if "Ciphertext mismatch for Appendix C.1" not in failure:
-            raise ValueError("Negative control did not reach the C.1 comparison")
-        (OUT / "negative-vvp.log").write_text(failure)
+            rejection="Ciphertext mismatch for Appendix C.1",
+            detail="build/golden/tb_aes_golden.log")
         (stage / "rtl/aes_golden/LICENSE").write_text("mismatch\n")
         run(report, "modified-blob", ["make", "golden-check"], cwd=stage,
             rejection="Blob mismatch")
@@ -133,6 +147,7 @@ def main():
         report["tools"] = doctor()
         report["commit"] = capture("git", "rev-parse", "HEAD")
         report["dirty"] = bool(capture("git", "status", "--porcelain"))
+        report["inputs_sha256"] = source_manifest()
         report["secworks"] = json.loads(Path("verif/secworks.lock.json").read_text())["commit"]
         run(report, "golden", ["make", "golden"], marker="[PASS] FIPS 197 Appendix C.1")
         report["cases"] = check_selection()
@@ -146,6 +161,10 @@ def main():
             raise ValueError("Expected 16 KAT rows and 100 seeded rows")
         run(report, "t01", ["make", "security", "CASE=T01", "SIM=iverilog"],
             marker=f"[PASS] SECURITY TEST HOAN TAT - CASE={T01}")
+        report["generated_cfg_sha256"] = {
+            p.as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in sorted(Path("verif/cfg").glob("*.cfg"))
+        }
         report["status"] = "PASS"
     except (ImportError, OSError, ValueError, subprocess.SubprocessError) as error:
         report["error"] = str(error)

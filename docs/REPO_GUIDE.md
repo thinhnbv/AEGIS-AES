@@ -54,7 +54,7 @@ Nguyên bản không sửa từ [secworks/aes](https://github.com/secworks/aes) 
 
 **Quy tắc quan trọng:** không sửa trực tiếp các file này. Muốn thêm cổng debug hoặc cấy Trojan → **copy** sang `rtl/aegis/` (hậu tố `_tapped`) hoặc `rtl/infected/Txx.../` rồi sửa bản copy.
 
-Lấy lại/refresh core gốc bằng `scripts/fetch_golden.sh` (clone secworks/aes, copy `.v` + `LICENSE` vào `rtl/aes_golden/`, copy testbench gốc vào `verif/tb_golden/`).
+Xem [hướng dẫn P0](P0_BASELINE.md). `make golden-check` đối chiếu 13 file theo `verif/secworks.lock.json`. `bash scripts/fetch_golden.sh` chỉ khôi phục file còn thiếu. Nếu phát hiện nội dung đã thay đổi, script dừng trước khi ghi.
 
 ## 4. `rtl/aegis/` — wrapper an ninh (RTL của nhóm)
 
@@ -136,7 +136,7 @@ trigger_seq = verif/vectors/trigger_T01.txt
 
 `verif/tb/aegis_cfg_reader.vh` là task đọc file này lúc chạy, dùng chung bởi `tb_security.sv` và `tb_regress_nist.sv`. Nhờ đó **Red team và Blue team không thể lặng lẽ hiểu sai nhau** — cả hai cùng tham chiếu một nguồn.
 
-Mỗi ca có 2 file `.cfg`: `T01.cfg` (tên ngắn) và `T01_p1_key_dump.cfg` (tên đầy đủ) — song song với 2 file vector `verif/vectors/trigger_T01.txt` (tên ngắn) và `trigger_T01_p1_key_dump.txt` (tên đầy đủ). `make gen-cfg` sinh cả hai.
+`make gen-cfg` sinh hai tên CFG cho mỗi case. Make chuyển ID ngắn sang tên thư mục đầy đủ trước khi chọn nguồn RTL và vector. Chỉ một số vector cũ có thêm bản tên ngắn.
 
 > ✅ Các file rác `rtl/infected/T01`, `T02`, `T03` (file thường, không phải thư mục) **đã được xoá**.
 
@@ -145,18 +145,18 @@ Mỗi ca có 2 file `.cfg`: `T01.cfg` (tên ngắn) và `T01_p1_key_dump.cfg` (t
 - `verif/tb/` — testbench của nhóm:
   - `tb_aegis_top.sv` — test toàn bộ `aegis_aes_top` (core + tất cả khối giám sát).
   - `tb_security.sv` — test kịch bản an ninh: chạy 1 lượt "clean" (không trigger) và 1 lượt "trigger" (đọc từ `verif/vectors/trigger_*.txt`), so sánh xem checker có phản ứng đúng như `ground_truth.yaml` không.
-  - `tb_regress_nist.sv` — **regression NIST FIPS-197** (KAT 16 + MCT 10.000 vector). Kiểm tra 2 tính chất cho mỗi vector: (1) ciphertext đúng chuẩn, (2) không monitor báo động giả trên traffic sạch.
+  - `tb_regress_nist.sv` kiểm tra 16 dòng KAT và tối đa 10.000 dòng sinh từ seed. Kết quả chức năng dựa trên đầu ra nội bộ. Xem giới hạn phép đo ở [P0](P0_BASELINE.md).
   - `tb_t05_dos.sv` — test riêng ca DoS (T05).
   - `tb_raw_aes_adapter.v`, `tb_simple2.v` — testbench phụ trợ/đơn giản hoá cho debug từng phần.
   - `aegis_cfg_reader.vh` — task đọc hợp đồng case `verif/cfg/*.cfg` lúc chạy (dùng chung `tb_security.sv` + `tb_regress_nist.sv`).
 - `verif/tb_golden/` — testbench gốc từ secworks/aes (dùng cho `make golden`, không sửa).
 - `verif/cfg/` — hợp đồng case dạng phẳng, sinh tự động từ `ground_truth.yaml` (xem mục 5.1). **Không sửa tay** — chạy `make gen-cfg`.
 - `verif/vectors/` — dữ liệu test, mỗi dòng là `<key_hex> <plaintext_hex> <ciphertext_hex>` (mỗi trường 32 ký tự hex = 128 bit):
-  - `fips197_appb.txt` — 1 vector chuẩn FIPS-197 Appendix B (dùng để bring-up nhanh).
+  - `fips197_appb.txt` và `fips197_appc.txt` chứa hai ví dụ AES-128 của FIPS 197 (2001), Appendix B và C.1.
   - `nist_kat.txt` (16 dòng), `nist_mct.txt` (10.000 dòng), `nist_vectors.txt` (gộp cả hai) — sinh bằng `scripts/gen_nist_vectors.py`.
   - `trigger_T0x*.txt` — vector kích hoạt riêng cho từng ca Trojan, `trigger_clean.txt` — vector không kích hoạt Trojan nào (baseline "sạch").
   - **Quy ước trường `expected` (hex thứ 3)**: là ciphertext AES-128 *chuẩn* của plaintext trong cùng dòng, dùng làm giá trị tham chiếu để so sánh với output thật của core bị nhiễm. Ngoại lệ duy nhất là `trigger_T01.txt`: payload P1 (key dump) thay ciphertext bằng chính khoá AES, nên `expected` ở đây cố ý là giá trị khoá (`2b7e1516…f3c`) chứ không phải ciphertext AES.
-  - **Tên file trùng ý nghĩa**: mỗi ca có 2 tên — `trigger_T01.txt` (tên ngắn) và `trigger_T01_p1_key_dump.txt` (tên đầy đủ) — **cả hai đều là file thật chứa nội dung giống hệt nhau** (không dùng symlink, xem mục 9). `ground_truth.yaml` (`verification.activation_seq`) và `make security CASE=...` (testbench nối `verif/vectors/trigger_<CASE>.txt`) cùng trỏ về một nguồn. **Sửa vector phải sửa cả 2 file** — chạy `make check-vectors` để xác nhận 2 bản không lệch nhau.
+  - `make check-vectors` kiểm tra bản tên đầy đủ cho mọi case và đối chiếu các bản tên ngắn nếu có. Dùng `trigger_clean.txt` trên mọi hệ điều hành.
 
 ## 7. `fpga/` — demo trên board thật (ACG525, Gowin GW5A-25)
 
@@ -221,7 +221,8 @@ Cờ trong byte `[1]` của response: `FLAG_RAW_VALID=1`, `FLAG_PROTECTED_VALID=
 ### Mô phỏng (Icarus Verilog) — chạy từ thư mục gốc
 
 ```bash
-make golden                 # kiểm tra core AES gốc còn đúng (không được sửa mà vẫn pass)
+make p0                     # bằng chứng P0 và kiểm tra luồng báo lỗi
+make golden                 # năm TB secworks và hai ví dụ B, C.1
 make sim CASE=T01           # mô phỏng chức năng cho 1 ca (mặc định CASE=clean)
 make security CASE=T01      # bật trigger, đo xem checker có bắt được Trojan T01 không
 make all-cases              # chạy security cho toàn bộ ca trong rtl/infected/
@@ -270,7 +271,7 @@ Nếu cài toolchain ở máy khác/version khác, sửa lại 2 đường dẫn
   - ⚠️ Nhưng `uart_cmd_fsm` **KHÔNG** cùng loại: `fpga/uart/uart_cmd_fsm.v` (giao thức 36/37 byte, cho `top_demo.v`) và `fpga/gowin/security_demo/src/uart_cmd_fsm_security.v` (giao thức 0xA5/0x5A, cho `top_security_demo.v`) là **hai module khác nhau, cố ý khác nhau**. Đừng "đồng bộ" chúng với nhau.
   - Ngoài ra `rtl/aegis/*.v` cũng bị copy vào `fpga/gowin/security_demo/src/`. Sửa RTL ở `rtl/aegis/` thì phải copy sang đó (hoặc tốt hơn: dùng script copy để tránh lệch).
 - ✅ File rác `rtl/infected/T01`, `T02`, `T03` **đã được xoá**.
-- ✅ Mỗi ca Trojan có 2 tên file vector (`trigger_T0x.txt` + `trigger_T0x_<tên_đầy_đủ>.txt`) — **cả hai đều là file thật chứa nội dung giống hệt**. Trước đây 1 trong 2 là symlink, và **symlink bị "vật chất hóa" thành file chứa tên** khi clone trên Windows (`core.symlinks=false`) → testbench parse sai vector. Đã thay toàn bộ bằng file thật; `make check-vectors` (chạy tự động trước `make security` / `make regress`) báo lỗi nếu 2 bản lệch nhau. Tương tự, `verif/cfg/` có cả `T0x.cfg` và `T0x_<tên_đầy_đủ>.cfg`.
+- Tên `clean` và `CLEAN` cùng chọn một file `trigger_clean.txt`. Chạy `make check-vectors` sau checkout để kiểm tra định dạng và các bản tên ngắn.
 - ✅ `fpga/host/demo_cli.py` **đã khớp** RTL (`uart_cmd_fsm_security.v`). Cặp dùng với nhau là `demo_cli.py` ↔ `top_security_demo.v`. Xem bảng so sánh 2 giao thức ở mục 7.
 - `fpga/Makefile` trỏ toolchain Linux không tồn tại trên Windows — dùng VSCode task thay thế (mục 8).
 - ✅ `.gitignore` **đã** loại trừ `fpga/gowin/*/impl/`, `*.fs`, `*.bin`, `*.db` và `*.gprj.user`.
@@ -294,7 +295,7 @@ Hai file này **không phát hiện được bằng mô phỏng** vì `tb_securi
 
 > Đã sửa: `trigger_T01.txt` (`expected` = khoá bị rò, đúng theo payload P1), `trigger_T02_p2_slow_leak.txt` (`expected` = AES-128 chuẩn — đã đúng sẵn), `trigger_T03_p3_skip_mixcol.txt`, `trigger_T04.txt`, `trigger_T05.txt`, `trigger_T05_dos_trojan.txt`. Toàn bộ NIST vector (`nist_kat/mct/vectors.txt`) đã được kiểm chứng lại — **không có lỗi**.
 
-## 11. Việc còn lại
+## 11. Kết quả lịch sử trước P0
 
 Đã xong và **đã kiểm chứng bằng cách chạy thật**:
 
