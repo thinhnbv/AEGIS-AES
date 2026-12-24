@@ -1,0 +1,19 @@
+{
+  "repo": "https://github.com/secworks/aes",
+  "commit": "80dc4718e1dcbbdb4b0dd1bdb393d8f7b98981dc",
+  "blobs": {
+    "LICENSE": "ed7986d51b755db3e6bc11d89ddcb58cf8e79a01",
+    "src/rtl/aes.v": "a2a744ce9d90564e299557075953f1a27f5c906b",
+    "src/rtl/aes_core.v": "030ffc24ba3062538eb6eddfa3da7c6aa59af716",
+    "src/rtl/aes_decipher_block.v": "1e6745cb958d12314b2ceed1f58fe6b6c3a8600f",
+    "src/rtl/aes_encipher_block.v": "da24c1c5b943edd03b61fc8cbdd93bf9ef06458d",
+    "src/rtl/aes_inv_sbox.v": "c8a1ccc2788cc4f2bb1e23e00dd88d868fe852ad",
+    "src/rtl/aes_key_mem.v": "a6f684dbb4174697d997dca3983676218dcd4e00",
+    "src/rtl/aes_sbox.v": "21bdecdfae52a85fd2eb9524277bc6305ca0fa11",
+    "src/tb/tb_aes.v": "ca562c44ecfb36899b268be0ba7f5d37f023f647",
+    "src/tb/tb_aes_core.v": "eb3c73e3555d18ec8fea76bf57f6c4c8a4767a2c",
+    "src/tb/tb_aes_decipher_block.v": "577279dee11b97a9a89ebcc4c62dbff51f4f40eb",
+    "src/tb/tb_aes_encipher_block.v": "82835e12a3ac11c5a6aeb0021c4764c855e27783",
+    "src/tb/tb_aes_key_mem.v": "72a2e2ec0d2d1cfbb4a08630684f8772ff66248a"
+  }
+}

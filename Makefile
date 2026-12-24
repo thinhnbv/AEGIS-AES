@@ -47,10 +47,13 @@ else
 	SRC_AEGIS_DUT  = $(SRC_AEGIS_KEEP)
 endif
 
-.PHONY: help golden sim security gen-cfg regress regress-all fa-rate lint formal all-cases fpga campaign report clean demo-proof demo-proof-all
+.PHONY: help golden golden-check golden-upstream golden-vectors sim security gen-cfg regress regress-all fa-rate lint formal all-cases fpga campaign report clean demo-proof demo-proof-all
 
 help:
-	@echo 'make golden              - kiem tra loi AES goc'
+	@echo 'make golden              - pinned secworks tests + FIPS 197 B/C.1'
+	@echo 'make golden-check        - verify vendored sources offline'
+	@echo 'make golden-upstream     - run five original secworks benches'
+	@echo 'make golden-vectors      - run both AES-128 examples'
 	@echo 'make sim CASE=T01_...    - mo phong chuc nang'
 	@echo 'make security CASE=T01   - kich hoat trigger, do latency'
 	@echo 'make gen-cfg             - sinh hop dong case tu ground_truth.yaml'
@@ -67,9 +70,10 @@ help:
 	@echo 'make fpga          - tong hop FPGA'
 
 golden:
-	@mkdir -p $(BUILD)
-	iverilog -g2012 -o $(BUILD)/golden.out $(SRC_GOLD) $(TB)/tb_aes_golden.sv
-	@vvp $(BUILD)/golden.out
+	@python3 scripts/golden.py all
+
+golden-check golden-upstream golden-vectors:
+	@python3 scripts/golden.py $(@:golden-%=%)
 
 sim:
 	@mkdir -p $(BUILD)/$(CASE)
