@@ -78,6 +78,8 @@ endif
 help:
 	@echo 'make genus-check         - verify golden files, Genus path and GPDK inputs (no checkout)'
 	@echo 'make genus-golden        - run the AES-128 baseline in Genus (CORNER=typical PERIOD_NS=10)'
+	@echo 'make genus-clean-check   - check AEGIS clean sources and kit without starting Genus'
+	@echo 'make genus-clean         - synthesize aegis_aes_top (CASE=clean, all five monitors)'
 	@echo 'make gls-golden          - simulate a Genus netlist with Icarus (RUN_DIR, CELL_MODEL)'
 	@echo 'make report-golden       - archive the validated GLS run and metrics outside build/ (GLS_DIR)'
 	@echo 'make asic-golden         - fresh Genus synthesis, functional GLS and evidence'
@@ -119,6 +121,11 @@ genus-check:
 	@$(PYTHON) scripts/genus_golden.py --check $(GENUS_FLAGS)
 genus-golden:
 	@$(PYTHON) scripts/genus_golden.py $(GENUS_FLAGS)
+
+.PHONY: genus-clean-check genus-clean
+genus-clean-check genus-clean:
+	$(if $(filter-out clean,$(CASE)),$(error $@ requires CASE=clean))
+	@$(PYTHON) scripts/genus_golden.py --clean $(if $(filter genus-clean-check,$@),--check) $(GENUS_FLAGS)
 
 .PHONY: gls-golden report-golden asic-golden
 gls-golden report-golden:

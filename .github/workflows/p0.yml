@@ -24,6 +24,24 @@ jobs:
           sudo apt-get install -y --no-install-recommends iverilog python3-yaml verilator yosys tcl
       - name: Exercise the lab runner with Tcl stubs (no Cadence license or PDK)
         run: python3 -m unittest discover -s scripts -p 'test_genus_golden.py'
+      - name: Elaborate the clean synthesis filelist and check generic logic
+        run: |
+          iverilog -g2012 -Irtl/aegis -t null -s aegis_aes_top -f backend/cadence/clean.f
+          files=$(paste -sd' ' backend/cadence/clean.f)
+          yosys -q -p "
+            read_verilog -Irtl/aegis $files;
+            hierarchy -check -top aegis_aes_top;
+            select -assert-count 1 aegis_aes_top/c:*u_orc;
+            select -assert-count 1 aegis_aes_top/c:u_klg;
+            select -assert-count 1 aegis_aes_top/c:u_rcm;
+            select -assert-count 1 aegis_aes_top/c:u_fic;
+            select -assert-count 1 aegis_aes_top/c:u_red;
+            select -assert-count 1 aegis_aes_top/c:u_tru;
+            select -clear;
+            proc; flatten; opt; memory -nomap; opt_clean; check -assert;
+          "
+          make -n genus-clean-check genus-clean
+          if make -n genus-clean CASE=T01; then exit 1; fi
       - name: Verify the golden wrapper at RTL and after generic synthesis
         timeout-minutes: 3
         run: |

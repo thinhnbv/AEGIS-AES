@@ -1,0 +1,13 @@
+rtl/aes_golden/aes_sbox.v
+rtl/aes_golden/aes_inv_sbox.v
+rtl/aes_golden/aes_decipher_block.v
+rtl/aegis/aes_key_mem_tapped.v
+rtl/aegis/aes_encipher_block.v
+rtl/aegis/aes_core_tapped.v
+rtl/aegis/klg_key_leak_guard.v
+rtl/aegis/fic_fsm_integrity.v
+rtl/aegis/rcm_round_monitor.v
+rtl/aegis/red_rare_event.v
+rtl/aegis/orc_output_checker.v
+rtl/aegis/tru_tamper_response.v
+rtl/aegis/aegis_aes_top.v
