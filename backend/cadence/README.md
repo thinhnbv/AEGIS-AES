@@ -1,4 +1,7 @@
-# AES-128 golden với Cadence Genus và Icarus Verilog
+# Tổng hợp AES-128 Golden và AEGIS-AES Clean
+
+**Bước 6 của roadmap ASIC** nằm ở [phần AEGIS-AES Clean](#clean).
+Các bước đánh số 1–8 bên dưới dành cho Golden.
 
 Nếu đã tổng hợp thành công, chuyển thẳng đến [bước 6](#gls).
 Để chạy lại từ đầu sau khi kiểm tra môi trường ở bước 2, dùng `make asic-golden`
@@ -206,3 +209,117 @@ make genus-check && make asic-golden CORNER=typical PERIOD_NS=10
 Lệnh này dùng chính đường dẫn được tạo trong từng bước Genus, GLS và report.
 Nó dừng nếu một bước lỗi. Mỗi lần thành công tạo thêm một gói evidence.
 Không cần chạy lệnh này nếu chỉ muốn lưu lại một netlist cũ.
+
+<a id="clean"></a>
+
+## Bước 6 của roadmap ASIC — AEGIS-AES Clean synthesis
+
+Mục tiêu là tổng hợp [`aegis_aes_top`](../../rtl/aegis/aegis_aes_top.v)
+bằng Genus ở cùng điều kiện với Golden. Giữ nguyên GPDK045, `typical.lib`,
+`gsclib045.lef`, [SDC](golden.sdc.in), chu kỳ 10 ns và chuỗi
+`syn_generic`, `syn_map`, `syn_opt`. Các output bảo mật cũng chịu ràng buộc
+I/O. Thiết kế dùng reset bất đồng bộ. Cần kiểm tra recovery/removal ở bước STA.
+
+[Filelist clean](clean.f) chỉ chọn 3 file hỗ trợ từ secworks và 10 file
+AEGIS với core có tap, năm monitor và TRU. Header `aegis_defs.vh` được đọc
+qua đường dẫn include và có SHA-256 trong summary. Cấu hình mặc định giữ
+`EN_ORC=1` và `ENABLE_T03=0`. Hai target chỉ nhận `CASE=clean`.
+Thư mục clean và con trỏ `last_run.txt` tách biệt với Golden.
+
+### Cập nhật checkout và kiểm tra đầu vào
+
+Trong SSH vào lab, xác nhận nhánh `verif/repro-baseline` và kiểm tra thay đổi
+cục bộ trước khi pull. Giữ lại các lần chạy cũ.
+
+```bash
+cd /home/thinh_work/AEGIS-AES-genus
+git status -sb
+git pull --ff-only origin verif/repro-baseline
+git log -1 --oneline
+command -v genus
+python3 --version
+export GPDK="$HOME/cadence/installs/DDI251/INNOVUS251/share/FoundationFlows/EXAMPLES/INNOVUS/DESIGN/GPDK/LIBS/GPDK045"
+make genus-clean-check CASE=clean CORNER=typical PERIOD_NS=10
+```
+
+Kiểm tra top `aegis_aes_top`, 13 nguồn, có LEF và `PREFLIGHT OK`. Bước này
+chưa mượn license. Nếu chỉ có cảnh báo Liberty thiếu area, tiếp tục chạy với
+LEF. Không dùng `NO_LEF=1` để so sánh với Golden có LEF.
+
+### Chạy Genus
+
+```bash
+make genus-clean CASE=clean CORNER=typical PERIOD_NS=10
+```
+
+Lệnh in `RUN_DIR` ngay khi tạo thư mục. Có thể theo dõi từ một phiên SSH khác
+với `tail -f "$CLEAN/synthesis.log"` sau khi gán `CLEAN` bằng đường dẫn đó.
+Nếu lệnh thất bại, xem `summary.json`, `elaborated.rpt` nếu đã tạo và
+`tail -n 80 "$CLEAN/synthesis.log"`. Không dùng lần thất bại để tính overhead.
+
+### Kiểm tra và lưu kết quả
+
+Sau khi lệnh hoàn tất, khi chỉ chạy một job, lấy đường dẫn bằng con trỏ dưới đây.
+Nếu chạy song song, gán `CLEAN` trực tiếp từ `RUN_DIR` của đúng job.
+
+```bash
+CLEAN=$(cat build/cadence/genus/clean/last_run.txt)
+echo "$CLEAN"
+(cd "$CLEAN" && sha256sum -c SHA256SUMS)
+cat "$CLEAN/summary.json"
+cat "$CLEAN/elaborated.rpt"
+head -n 55 "$CLEAN/qor.rpt"
+head -n 35 "$CLEAN/timing.rpt"
+```
+
+- `RUN_COMPLETE` xác nhận quy trình đã tạo và đọc được đầu ra. Xem
+  `qor.area_check`, `qor.setup_slack_ps`, `qor.tns_ps` và `qor.violating_paths`
+  để đánh giá diện tích và setup. Slack âm được giữ nguyên để điều tra.
+- `elaborated.rpt` liệt kê hierarchy trước tối ưu. Script yêu cầu `u_core`,
+  `u_klg`, `u_fic`, `u_rcm`, `u_red`, `u_orc` và `u_tru`. Không áp đặt
+  giữ nguyên hierarchy khi mapping.
+- `security_outputs` ghi `PATH` khi thấy endpoint và slack trong báo cáo
+  riêng sau mapping. `sec_status_0.rpt` tới `sec_status_4.rpt` lần lượt ứng với
+  KLG, FIC, RCM, RED, ORC. Bit 5–7 dự phòng. Xem thêm `sec_alarm.rpt` và
+  `sec_warning.rpt`. Với `REVIEW`, đọc file tương ứng, kiểm tra port và
+  constraint trước khi kết luận. Có đường timing tới một cổng chưa đủ để
+  xác nhận hành vi hoặc chứng minh toàn bộ logic monitor còn nguyên.
+- Giữ `aegis_aes_top.v` và `aegis_aes_top.sdc` cho bước sau. Các target
+  `gls-golden` và `report-golden` chỉ dùng cho Golden. Bước 6 chưa chạy clean GLS.
+
+Trước khi chạy `make clean`, có thể lưu riêng các file đã kiểm checksum
+dưới thư mục evidence của lab. Chỉ chạy sau khi kiểm tra đúng thư mục clean.
+Thư mục đích mới có quyền riêng tư. Không đưa log và netlist lên GitHub.
+
+```bash
+(
+    set -e
+    BASE=/home/thinh_work/AEGIS-AES-evidence/clean-synth
+    mkdir -p "$BASE"
+    SAVE=$(mktemp -d "$BASE/$(basename "$CLEAN").XXXXXX")
+    cd "$CLEAN"
+    sha256sum --quiet -c SHA256SUMS
+    cp SHA256SUMS summary.json *.rpt aegis_aes_top.v aegis_aes_top.sdc input.sdc sources.list synthesis.log "$SAVE/"
+    cd "$SAVE"
+    sha256sum --quiet -c SHA256SUMS
+    echo "CLEAN_EVIDENCE=$SAVE"
+)
+```
+
+Để đối chiếu điều kiện với gói Golden đã lưu, chọn đúng thư mục Golden
+nếu có nhiều thí nghiệm. Lệnh dưới đây dùng gói gần nhất trong lab.
+
+```bash
+GOLD=$(cat ../AEGIS-AES-evidence/golden/last_run.txt)
+python3 - "$GOLD/genus/summary.json" "$CLEAN/summary.json" <<'PY'
+import json, sys
+from pathlib import Path
+gold, clean = (json.loads(Path(p).read_text()) for p in sys.argv[1:])
+for key in ("corner", "period_ns", "lib_sha256", "lef_sha256", "sdc_sha256"):
+    print(key, "MATCH" if gold[key] == clean[key] and gold[key] is not None else "REVIEW")
+PY
+```
+
+Kiểm tra thêm phiên bản Genus. Chênh lệch diện tích bao gồm cả khác biệt về
+wrapper, điều khiển giao dịch và logic bảo vệ. Cần clean GLS và kiểm tra
+giao diện trước khi dùng chênh lệch làm kết quả nghiên cứu.

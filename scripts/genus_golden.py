@@ -22,7 +22,8 @@ DEFAULT_KIT = (Path.home() / "cadence/installs/DDI251/INNOVUS251/share"
 TOP = "aes128_golden_top"
 CLEAN_TOP = "aegis_aes_top"
 INCLUDE = ROOT / "rtl/aegis"
-STATUS = ["sec_alarm", "sec_warning", *(f"sec_status[{i}]" for i in range(5))]
+STATUS = {"sec_alarm": "sec_alarm.rpt", "sec_warning": "sec_warning.rpt",
+          **{f"sec_status[{i}]": f"sec_status_{i}.rpt" for i in range(5)}}
 
 
 def reports(top):
@@ -33,7 +34,7 @@ def outputs(top):
     files = reports(top) + ["input.sdc", "sources.list", "synthesis.log"]
     if top == CLEAN_TOP:
         files.append("elaborated.rpt")
-        files.extend(pin.replace("[", "_").replace("]", "") + ".rpt" for pin in STATUS)
+        files.extend(STATUS.values())
     return files
 
 
@@ -193,9 +194,8 @@ def validate(run, sizes, top=TOP):
                 raise ValueError("Missing security port " + name)
         # An output path is structural evidence only. It cannot prove monitor behavior.
         paths = {}
-        for pin in STATUS:
-            path = run / (pin.replace("[", "_").replace("]", "") + ".rpt")
-            report = path.read_text(errors="replace")
+        for pin, name in STATUS.items():
+            report = (run / name).read_text(errors="replace")
             endpoint = re.search(r"(?im)^\s*Endpoint:.*" + re.escape(pin), report)
             paths[pin] = "PATH" if endpoint and re.search(r"(?i)\bslack\b", report) else "REVIEW"
         result["security_outputs"] = paths
@@ -253,6 +253,7 @@ def synthesize(argv=None):
     if opts.clean:
         check_clean_sources(sources)
         inputs.append(INCLUDE / "aegis_defs.vh")
+        print("Clean configuration: EN_ORC=1, ENABLE_T03=0")
     hashes = {str(p.relative_to(ROOT)): sha256(p) for p in inputs}
     print("Genus:", genus, "\nLiberty:", lib, "\nLEF:", lef, "\nKit:", info)
     print(f"Top: {top}, {len(sources)} sources, {len(sizes)} LEF sizes, period {opts.period_ns} ns")

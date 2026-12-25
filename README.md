@@ -15,6 +15,10 @@ Icarus GLS and evidence. With an existing netlist, run `make gls-golden` followe
 `make report-golden`. For a fresh run use `make asic-golden`. The private evidence
 directory sits beside the checkout and survives `make clean`.
 
+For [AEGIS-AES clean synthesis](backend/cadence/README.md#clean), run
+`make genus-clean-check && make genus-clean`. The clean netlist, monitor reports
+and checksums live under `build/cadence/genus/clean/`, separate from Golden.
+
 ## How it works
 
 ```
