@@ -151,6 +151,7 @@ def metrics(run, meta, gls):
                and row(r"Area mode:\s+(.+?)")[0] == "physical library")
     return {
         "top": TOP, "corner": meta["corner"], "period_ns": meta["period_ns"],
+        "target_mhz": 1000 / meta["period_ns"], "genus_run": run.name,
         "voltage_v": meta["liberty"]["nom_voltage"], "temperature_c": meta["liberty"]["nom_temperature"],
         "cells": int(total), "sequential": int(seq), "combinational": int(comb),
         "cell_area_um2": area if area_ok else None, "area_check": "MATCH" if area_ok else "REVIEW",
@@ -162,7 +163,7 @@ def metrics(run, meta, gls):
         "netlist_hashed_at": "synthesis" if "outputs_sha256" in meta else "gls",
         "netlist_sha256": gls["genus_sha256"][TOP + ".v"],
         "gls_commit": gls["git_commit"], "gls_dirty": gls["dirty"],
-        "gls_mode": gls["mode"], "gls_status": gls["status"],
+        "gls_started_utc": gls["started_utc"], "gls_mode": gls["mode"], "gls_status": gls["status"],
         "checked_results": 50, "iverilog": gls["versions"]["iverilog"], "gls_seconds": gls["seconds"],
         "model": gls["model"], "model_sha256": gls["model_sha256"],
     }
@@ -170,6 +171,7 @@ def metrics(run, meta, gls):
 
 def archive(out, original=None):
     log = out / "gls.json"
+    manifest_hash = sha256(log)
     gls = json.loads(log.read_text())
     if gls["status"] != "PASS" or gls["returncodes"] != [0, 0]:
         raise ValueError("GLS was not successful. See " + str(out))
@@ -179,7 +181,7 @@ def archive(out, original=None):
         raise ValueError("Genus files or GLS logs changed after simulation")
     check_pass(out / "simulation.log")
     data = metrics(run, meta, gls)
-    files = {"genus": (run, inputs), "gls": (out, {**gls["logs_sha256"], "gls.json": sha256(log)})}
+    files = {"genus": (run, inputs), "gls": (out, {**gls["logs_sha256"], "gls.json": manifest_hash})}
     if original:
         # Earlier hand-run logs have no netlist hash. Preserve them separately from the measured run.
         old = Path(original).resolve(strict=True)
@@ -223,7 +225,9 @@ def main():
     if action == "gls-golden":
         simulate(selected("RUN_DIR", genus.RUNS / "last_run.txt"))
     elif action == "report-golden":
-        archive(selected("GLS_DIR", GLS / "last_run.txt"), os.environ.get("ORIGINAL_GLS"))
+        out = selected("GLS_DIR", GLS / "last_run.txt")
+        print(f"GLS_DIR={out}")
+        archive(out, os.environ.get("ORIGINAL_GLS"))
     elif action == "asic-golden":
         archive(simulate(genus.synthesize(sys.argv[2:])))
     else:

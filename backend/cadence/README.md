@@ -1,4 +1,8 @@
-# Tổng hợp AES-128 golden với Cadence Genus
+# AES-128 golden với Cadence Genus và Icarus Verilog
+
+Nếu đã tổng hợp thành công, chuyển thẳng đến [bước 6](#gls).
+Để chạy lại từ đầu sau khi kiểm tra môi trường ở bước 2, dùng `make asic-golden`
+rồi xác minh gói ở [bước 7](#evidence).
 
 Mục tiêu của lần chạy đầu là tạo netlist đã map, kiểm tra ràng buộc và
 xác định nguồn dữ liệu diện tích. Giữ riêng kết quả từng lần chạy trong
@@ -122,3 +126,83 @@ make genus-golden NO_LEF=1
 Testbench so 50 kết quả qua cổng ngoài trên RTL và trên netlist generic
 sau tối ưu logic. CI dùng Tcl giả lập cho phần điều khiển Genus. Việc kiểm
 tra netlist đã map với model cell GPDK045 vẫn là bước riêng tại lab.
+
+<a id="gls"></a>
+
+## 6. Chạy functional GLS trên netlist đã có
+
+Tại thư mục gốc repo, kiểm tra `iverilog` và `vvp`. Model mặc định là
+`$HOME/cadence/installs/DDI251/JSTUDIO251/share/studio/RAK/Joules_RTL_Power/RAK/Basic_Features/DATA/libraries/verilog/typical.v`.
+Để dùng model khác, truyền `CELL_MODEL=/path/to/model.v` khi chạy GLS.
+`CORNER` chỉ chọn Liberty cho Genus. Luôn kiểm tra model tương ứng khi đổi bộ thư viện.
+
+```bash
+cd /home/thinh_work/AEGIS-AES-genus
+command -v iverilog vvp
+RUN=$(cat build/cadence/genus/golden/last_run.txt)
+echo "$RUN"
+cat "$RUN/summary.json"
+make gls-golden RUN_DIR="$RUN"
+```
+
+Chọn đúng `RUN_DIR` nếu cần lưu một lần cũ. Lệnh này dùng netlist có sẵn,
+testbench của repo và 4 file vector. Icarus chạy với `-g2012 -gno-specify -Ttyp`,
+không annotate SDF. Mỗi lần ghi vào một thư mục mới trong `build/gls/`.
+Kiểm tra `GLS_DIR` đã in, `compile.log`, `simulation.log` và `gls.json`.
+Hai lệnh compile và simulation phải trả mã 0, log mô phỏng phải có đúng
+một dòng `[PASS] AES-128 baseline: 50 external results` và không có lỗi
+`ERROR:` hoặc `FATAL:`. Đây là 50 kết quả chức năng tại cổng ngoài.
+Chưa kiểm tra tương đương hình thức hoặc timing sau layout.
+
+<a id="evidence"></a>
+
+## 7. Lưu và xác minh evidence
+
+```bash
+GLS=$(cat build/gls/last_run.txt)
+make report-golden GLS_DIR="$GLS"
+```
+
+Nếu đã chạy Icarus thủ công từ trước và muốn lưu thêm hai log gốc,
+thêm `ORIGINAL_GLS=build/gls/<thư-mục-cũ>` vào lệnh report. Script sao chép
+`compile.log` và `simulation.log` cũ vào `manual_unverified/`. Các log cũ
+không chứng minh được netlist nào đã chạy. Chỉ lần GLS mới có hash được
+dùng để tính kết quả. Với đầu ra Genus trước khi có `outputs_sha256`,
+`netlist_hashed_at=gls` cho biết lần đầu ghi hash là lúc chạy lại GLS.
+
+Lệnh report đọc đường dẫn Genus trong `gls.json` và kiểm tra lại các hash.
+Nó tạo một thư mục riêng có quyền 0700 tại `../AEGIS-AES-evidence/golden/`.
+Khi chạy nối tiếp, dùng các lệnh dưới đây **sau khi report thành công**.
+Khi chạy song song, dùng trực tiếp `EVIDENCE_DIR` in ra từ đúng lần chạy.
+Các file `last_run.txt` chỉ phục vụ chọn nhanh.
+
+```bash
+EVIDENCE=$(cat ../AEGIS-AES-evidence/golden/last_run.txt)
+echo "$EVIDENCE"
+(cd "$EVIDENCE" && sha256sum -c SHA256SUMS && cat metrics.json)
+```
+
+| File hoặc thư mục | Nội dung |
+| --- | --- |
+| `metrics.json`, `metrics.csv` | Một lần đo với commit Genus và GLS riêng, corner, clock, cell count, diện tích, setup slack, TNS, số path vi phạm và kết quả 50 giao dịch. |
+| `genus/` | Summary gốc, log, netlist, SDC, filelist và 4 báo cáo. |
+| `gls/` | Hai log Icarus và manifest chứa lệnh, phiên bản, SHA-256 của model, netlist, testbench và vector. |
+| `SHA256SUMS` | Checksum của từng file trong gói để kiểm tra sau khi sao lưu. |
+
+Dùng `cell_area_um2` khi `area_check=MATCH`. Nếu hiện `REVIEW`, kiểm tra
+lại LEF và báo cáo trước khi tính overhead. Slack và TNS trong bảng dùng ps.
+Xem riêng `violating_paths` và `setup_slack_ps` kể cả khi GLS đã PASS.
+Gói nằm ngoài repo, không bị `make clean` xóa. Giữ trong lab vì netlist và
+log có thể chứa thông tin nội bộ. Script không sao chép Liberty, LEF, model
+Verilog, file license hay file thực thi VVP. Lưu thêm một bản trên vùng
+backup của lab và chạy lại `sha256sum -c SHA256SUMS` tại bản đó.
+
+## 8. Chạy mới toàn bộ
+
+```bash
+make genus-check && make asic-golden CORNER=typical PERIOD_NS=10
+```
+
+Lệnh này dùng chính đường dẫn được tạo trong từng bước Genus, GLS và report.
+Nó dừng nếu một bước lỗi. Mỗi lần thành công tạo thêm một gói evidence.
+Không cần chạy lệnh này nếu chỉ muốn lưu lại một netlist cũ.

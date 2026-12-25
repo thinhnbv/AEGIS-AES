@@ -91,8 +91,10 @@ Mỗi case còn lại cần được chấm độc lập trước khi đưa vào
 
 P0 chưa xác nhận formal, UVM, coverage, timing hay layout. CI chạy riêng
 `make test-baseline` cho 50 kết quả mã hóa trên RTL của wrapper golden và
-50 kết quả với netlist generic do Yosys tạo. Các phép thử Python/Tcl dùng
-dữ liệu giả lập để kiểm tra script. Xem [hướng dẫn chạy Genus tại lab](../backend/cadence/README.md)
-để tổng hợp AES-128 golden với GPDK045. Lưu kết quả của từng công cụ,
+50 kết quả với netlist generic do Yosys tạo. CI cũng dùng Icarus và báo cáo
+Genus giả lập để kiểm tra luồng lưu evidence, phát hiện netlist bị thay đổi
+và xác minh checksum sau khi xóa build tạm. Gói `p0-evidence` trên GitHub
+chỉ chứa kết quả CI. Xem [hướng dẫn chạy tại lab](../backend/cadence/README.md)
+để tạo gói riêng cho Genus và GLS của netlist đã map. Lưu kết quả của từng công cụ,
 thư viện và corner riêng. Không dùng kết quả CI để kết luận về timing
 hay diện tích ASIC.

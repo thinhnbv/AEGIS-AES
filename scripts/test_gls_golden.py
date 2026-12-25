@@ -82,9 +82,15 @@ echo AEGIS_GENUS_COMPLETE
             data = json.loads((first / "metrics.json").read_text())
             self.assertEqual(data["cell_area_um2"], 4)
             self.assertEqual(data["setup_slack_ps"], 2295.8)
+            self.assertEqual(data["target_mhz"], 100)
             self.assertEqual(data["netlist_hashed_at"], "synthesis")
             run = latest(root / "build/cadence/genus/golden")
             old = latest(root / "build/gls")
+            qor = run / "qor.rpt"
+            original_qor = qor.read_bytes()
+            qor.write_bytes(original_qor.replace(b"10000.0", b"1000.0"))
+            self.assertIn("outputs changed", make("report-golden", fail=True))
+            qor.write_bytes(original_qor)
             meta = run / "summary.json"
             summary = json.loads(meta.read_text())
             del summary["outputs_sha256"]  # Original lab run predates output hashes.
@@ -97,6 +103,11 @@ echo AEGIS_GENUS_COMPLETE
             self.assertEqual(json.loads((saved / "metrics.json").read_text())["netlist_hashed_at"], "gls")
             self.assertTrue((saved / "manual_unverified/simulation.log").exists())
             self.assertFalse(list(saved.rglob("typical.v")) + list(saved.rglob("*.vvp")))
+            simulation = gls / "simulation.log"
+            original_log = simulation.read_bytes()
+            simulation.write_bytes(original_log + b"\n")
+            self.assertIn("changed after simulation", make("report-golden", fail=True))
+            simulation.write_bytes(original_log)
             (run / "aes128_golden_top.v").write_text("module aes128_golden_top(input clk); initial $finish; endmodule\n")
             self.assertIn("changed after simulation", make("report-golden", fail=True))
             self.assertIn("Expected exactly one", make("gls-golden", fail=True))
