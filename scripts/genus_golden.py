@@ -21,6 +21,7 @@ DEFAULT_KIT = (Path.home() / "cadence/installs/DDI251/INNOVUS251/share"
                / "FoundationFlows/EXAMPLES/INNOVUS/DESIGN/GPDK/LIBS/GPDK045")
 TOP = "aes128_golden_top"
 REPORTS = ["area.rpt", "gates.rpt", "timing.rpt", "qor.rpt", TOP + ".v", TOP + ".sdc"]
+OUTPUTS = REPORTS + ["input.sdc", "sources.list", "synthesis.log"]
 
 
 def sha256(path):
@@ -123,13 +124,13 @@ def validate(run, sizes):
     return result
 
 
-def main():
+def synthesize(argv=None):
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--check", action="store_true", help="Preflight only, no license checkout")
     cli.add_argument("--corner", choices=("typical", "slow", "fast"), default="typical")
     cli.add_argument("--period-ns", type=float, default=10.0)
     cli.add_argument("--no-lef", action="store_true", help="Run Liberty-only for diagnosis")
-    opts = cli.parse_args()
+    opts = cli.parse_args(argv)
     if not math.isfinite(opts.period_ns) or opts.period_ns <= 0:
         cli.error("--period-ns must be a positive finite number")
     if sys.version_info < (3, 9):
@@ -157,7 +158,7 @@ def main():
         print("WARNING: no positive Liberty area found. Check Genus and LEF results separately.")
     if opts.check:
         print("PREFLIGHT OK (no tool launched)")
-        return 0
+        return
 
     RUNS.mkdir(parents=True, exist_ok=True)
     run = Path(tempfile.mkdtemp(prefix=time.strftime("%Y%m%d_%H%M%S_") + opts.corner + "_",
@@ -187,11 +188,11 @@ def main():
         if rc:
             raise ValueError(f"Genus exit code {rc}")
         result.update(validate(run, sizes))
+        result["outputs_sha256"] = {name: sha256(run / name) for name in OUTPUTS}
         result["status"] = "RUN_COMPLETE"
     except (OSError, ValueError) as error:
         result["error"] = str(error)
-        print(f"[FAIL] {error}. See {run / 'synthesis.log'}", file=sys.stderr)
-        return 1
+        raise ValueError(f"{error}. See {run / 'synthesis.log'}") from error
     finally:
         result["seconds"] = round(time.monotonic() - start, 2)
         (run / "summary.json").write_text(json.dumps(result, indent=2) + "\n")
@@ -201,6 +202,11 @@ def main():
     if result["area_status"] != "REPORTED":
         print("WARNING: area needs review. Do not use it for overhead.")
     print("Review timing.rpt and qor.rpt before drawing timing conclusions.")
+    return run
+
+
+def main():
+    synthesize()
     return 0
 
 

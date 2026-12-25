@@ -78,6 +78,9 @@ endif
 help:
 	@echo 'make genus-check         - verify golden files, Genus path and GPDK inputs (no checkout)'
 	@echo 'make genus-golden        - run the AES-128 baseline in Genus (CORNER=typical PERIOD_NS=10)'
+	@echo 'make gls-golden          - simulate a Genus netlist with Icarus (RUN_DIR, CELL_MODEL)'
+	@echo 'make report-golden       - archive the validated GLS run and metrics outside build/ (GLS_DIR)'
+	@echo 'make asic-golden         - fresh Genus synthesis, functional GLS and evidence'
 	@echo 'make test-baseline       - simulate the AES-128 baseline before and after generic synthesis'
 	@echo 'make p0                  - record tool versions and check the baseline'
 	@echo 'make doctor              - report required and optional tools'
@@ -116,6 +119,12 @@ genus-check:
 	@$(PYTHON) scripts/genus_golden.py --check $(GENUS_FLAGS)
 genus-golden:
 	@$(PYTHON) scripts/genus_golden.py $(GENUS_FLAGS)
+
+.PHONY: gls-golden report-golden asic-golden
+gls-golden report-golden:
+	@$(PYTHON) scripts/gls_golden.py $@
+asic-golden:
+	@$(PYTHON) scripts/gls_golden.py $@ $(GENUS_FLAGS)
 
 # A portable check for the exact top and source set used by Cadence.
 BASELINE_DIR = $(BUILD)/baseline
