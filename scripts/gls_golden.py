@@ -13,7 +13,7 @@ import tempfile
 import time
 
 import genus_golden as genus
-from genus_golden import ROOT, TOP, git, sha256
+from genus_golden import ROOT, TOP, CLEAN_TOP, git, sha256
 
 GLS = ROOT / "build/gls"
 ARCHIVE = ROOT.parent / "AEGIS-AES-evidence/golden"
@@ -24,6 +24,9 @@ VECTORS = [Path("verif/vectors") / (name + ".txt") for name in
            ("fips197_appb", "fips197_appc", "nist_kat", "nist_mct")]
 LOGS = ["compile.log", "simulation.log"]
 PASS = "[PASS] AES-128 baseline: 50 external results"
+CLEAN_PASS = "[PASS] AEGIS clean: 50 external results, RED reset OK, security pins quiet"
+CLEAN_GLS = GLS / "clean"
+CLEAN_ARCHIVE = ARCHIVE.with_name("clean")
 
 
 def save_json(path, data):
@@ -45,46 +48,72 @@ def point_to(folder, pointer):
     temp.replace(pointer)
 
 
-def check_genus(run):
+def check_sums(folder, names):
+    # Only read files we expect. Never follow arbitrary paths from a checksum list.
+    lines = (folder / "SHA256SUMS").read_text().splitlines()
+    expected = [f"{sha256(folder / name)}  {name}" for name in names]
+    if sorted(lines) != sorted(expected):
+        raise ValueError(f"Checksum mismatch or incomplete inventory in {folder}")
+
+
+def check_genus(run, top=TOP):
     meta = json.loads((run / "summary.json").read_text())
-    if meta["top"] != TOP or meta["status"] != "RUN_COMPLETE" or meta["returncode"] != 0:
-        raise ValueError("Expected a successful Genus run for " + TOP)
-    actual = hashes(run, genus.OUTPUTS)
+    if meta["top"] != top or meta["status"] != "RUN_COMPLETE" or meta["returncode"] != 0:
+        raise ValueError("Expected a successful Genus run for " + top)
+    actual = hashes(run, genus.outputs(top))
     if actual["input.sdc"] != meta["sdc_sha256"]:
         raise ValueError("Input SDC changed")
     if "outputs_sha256" in meta and meta["outputs_sha256"] != actual:
         raise ValueError("Genus outputs changed since synthesis")
-    gates = genus.validate(run, {})
+    gates = genus.validate(run, {}, top)
     for key in ("cell_count", "genus_area_library_units", "area_status"):
         if gates[key] != meta[key]:
             raise ValueError("Inconsistent gates.rpt and summary.json for " + key)
     actual["summary.json"] = sha256(run / "summary.json")
+    if top == CLEAN_TOP:
+        if not meta.get("outputs_sha256") or gates["security_outputs"] != meta["security_outputs"]:
+            raise ValueError("Missing clean hashes or inconsistent security reports")
+        check_sums(run, actual)
+        actual["SHA256SUMS"] = sha256(run / "SHA256SUMS")
     return meta, actual
 
 
-def check_pass(log):
+def check_pass(log, top=TOP, legacy=False):
     text = log.read_text(errors="replace")
-    if text.splitlines().count(PASS) != 1 or re.search(r"^\s*(?:FATAL|ERROR):", text, re.M | re.I):
+    marker = CLEAN_PASS if top == CLEAN_TOP else PASS
+    if ([s for s in text.splitlines() if s.startswith("[PASS]")] != [marker]
+            or re.search(r"^\s*(?:FATAL|ERROR):", text, re.M | re.I)):
         raise ValueError(f"Expected exactly one clean 50-result PASS in {log}")
+    rows = [re.fullmatch(r"\[LATENCY\] block=(\d+) cycles=([1-9]\d*)", line)
+            for line in text.splitlines() if line.startswith("[LATENCY]")]
+    if legacy and not rows and top == TOP:
+        return None  # Golden evidence before latency instrumentation, never used for deltas.
+    if len(rows) != 50 or any(not m or int(m[1]) != i for i, m in enumerate(rows, 1)):
+        raise ValueError(f"Expected latency for blocks 1..50 in order in {log}")
+    return [int(m[2]) for m in rows]
 
 
-def simulate(run):
-    _, inputs = check_genus(run)
+def simulate(run, top=TOP):
+    _, inputs = check_genus(run, top)
+    clean = top == CLEAN_TOP
+    base = CLEAN_GLS if clean else GLS
+    kind = "clean" if clean else "golden"
     model = Path(os.environ.get("CELL_MODEL") or DEFAULT_MODEL).expanduser().resolve(strict=True)
     compiler, runtime = shutil.which("iverilog"), shutil.which("vvp")
     if not compiler or not runtime:
         raise ValueError("Both iverilog and vvp must be on PATH")
-    GLS.mkdir(parents=True, exist_ok=True)
-    out = Path(tempfile.mkdtemp(prefix="golden.", dir=GLS))
-    point_to(out, GLS / "last_run.txt")
+    base.mkdir(parents=True, exist_ok=True)
+    out = Path(tempfile.mkdtemp(prefix=kind + ".", dir=base))
+    point_to(out, base / "last_run.txt")
     print(f"GLS_DIR={out}", flush=True)
-    binary = str(out / "golden.vvp")
+    binary = str(out / (kind + ".vvp"))
     commands = [[compiler, "-g2012", "-gno-specify", "-Ttyp", "-s", "tb_" + TOP,
-                 "-I", str(model.parent), "-o", binary, str(model), str(run / (TOP + ".v")), str(TB)],
+                 *(["-DAEGIS_CLEAN"] if clean else []),
+                 "-I", str(model.parent), "-o", binary, str(model), str(run / (top + ".v")), str(TB)],
                 [runtime, binary]]
     dirty = git("status", "--porcelain")
     record = {
-        "status": "FAILED", "mode": "functional_no_sdf", "genus_dir": str(run),
+        "status": "FAILED", "top": top, "mode": "functional_no_sdf", "genus_dir": str(run),
         "genus_sha256": inputs, "model": model.name, "model_sha256": sha256(model),
         "verification_sha256": hashes(ROOT, [TB, *VECTORS]),
         "git_commit": git("rev-parse", "HEAD"), "dirty": bool(dirty) if dirty is not None else None,
@@ -101,7 +130,7 @@ def simulate(run):
             record["returncodes"].append(proc.returncode)
             if proc.returncode:
                 raise ValueError(f"{cmd[0]} exited {proc.returncode}. See {out / name}")
-        check_pass(out / "simulation.log")
+        record["latency_cycles"] = check_pass(out / "simulation.log", top)
         if (sha256(model) != record["model_sha256"] or hashes(run, inputs) != inputs
                 or hashes(ROOT, [TB, *VECTORS]) != record["verification_sha256"]):
             raise ValueError("GLS inputs changed during simulation")
@@ -110,17 +139,21 @@ def simulate(run):
     finally:
         record["seconds"] = round(time.monotonic() - start, 3)
         save_json(out / "gls.json", record)
-    print(PASS)
+    print(CLEAN_PASS if clean else PASS, flush=True)
     return out
 
 
 def metrics(run, meta, gls):
+    cycles = gls.get("latency_cycles")
     return {
         **genus.qor_metrics(run, meta),
+        **({"latency_min_cycles": min(cycles), "latency_max_cycles": max(cycles),
+            "latency_mean_cycles": sum(cycles) / len(cycles)} if cycles else {}),
+        **({"security_check": "RED_RESET_AND_50_QUIET"} if meta["top"] == CLEAN_TOP else {}),
         "genus_seconds": meta["seconds"],
         "genus_commit": meta["git_commit"], "genus_dirty": meta["dirty"],
         "netlist_hashed_at": "synthesis" if "outputs_sha256" in meta else "gls",
-        "netlist_sha256": gls["genus_sha256"][TOP + ".v"],
+        "netlist_sha256": gls["genus_sha256"][meta["top"] + ".v"],
         "gls_commit": gls["git_commit"], "gls_dirty": gls["dirty"],
         "gls_started_utc": gls["started_utc"], "gls_mode": gls["mode"], "gls_status": gls["status"],
         "checked_results": 50, "iverilog": gls["versions"]["iverilog"], "gls_seconds": gls["seconds"],
@@ -128,17 +161,26 @@ def metrics(run, meta, gls):
     }
 
 
-def archive(out, original=None):
-    log = out / "gls.json"
-    manifest_hash = sha256(log)
-    gls = json.loads(log.read_text())
-    if gls["status"] != "PASS" or gls["returncodes"] != [0, 0]:
+def validate_gls(out, run, top):
+    gls = json.loads((out / "gls.json").read_text())
+    legacy = "top" not in gls and "latency_cycles" not in gls and top == TOP
+    if (gls["status"] != "PASS" or gls["returncodes"] != [0, 0]
+            or gls.get("top", TOP) != top or gls["mode"] != "functional_no_sdf"):
         raise ValueError("GLS was not successful. See " + str(out))
-    run = Path(gls["genus_dir"])
-    meta, inputs = check_genus(run)
+    run = run or Path(gls["genus_dir"])
+    meta, inputs = check_genus(run, top)
     if gls["genus_sha256"] != inputs or gls["logs_sha256"] != hashes(out, LOGS):
         raise ValueError("Genus files or GLS logs changed after simulation")
-    check_pass(out / "simulation.log")
+    if check_pass(out / "simulation.log", top, legacy) != gls.get("latency_cycles"):
+        raise ValueError("Latency mismatch with simulation log")
+    return run, meta, gls
+
+
+def archive(out, original=None, top=TOP):
+    archive_dir = CLEAN_ARCHIVE if top == CLEAN_TOP else ARCHIVE
+    manifest_hash = sha256(out / "gls.json")
+    run, meta, gls = validate_gls(out, None, top)
+    inputs = gls["genus_sha256"]
     data = metrics(run, meta, gls)
     files = {"genus": (run, inputs), "gls": (out, {**gls["logs_sha256"], "gls.json": manifest_hash})}
     if original:
@@ -149,8 +191,8 @@ def archive(out, original=None):
         files["manual_unverified"] = (old, hashes(old, LOGS))
         data["original_log_dir"] = old.name
 
-    ARCHIVE.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=ARCHIVE) as tmp:
+    archive_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=archive_dir) as tmp:
         stage = Path(tmp) / "bundle"
         stage.mkdir(mode=0o700)
         sums = []
@@ -171,26 +213,34 @@ def archive(out, original=None):
         for name in ("metrics.json", "metrics.csv"):
             sums.append(f"{sha256(stage / name)}  {name}")
         (stage / "SHA256SUMS").write_text("\n".join(sums) + "\n")
-        dest = ARCHIVE / (time.strftime("%Y%m%d_%H%M%S_") + out.name + "_" + Path(tmp).name)
+        check_sums(stage, [line.split("  ", 1)[1] for line in sums])
+        dest = archive_dir / (time.strftime("%Y%m%d_%H%M%S_") + out.name + "_" + Path(tmp).name)
         stage.rename(dest)
-    point_to(dest, ARCHIVE / "last_run.txt")
+    point_to(dest, archive_dir / "last_run.txt")
     print(f"EVIDENCE_DIR={dest}")
-    print(json.dumps(data, indent=2))
+    print(json.dumps(data, indent=2), flush=True)
+    return dest
 
 
 def main():
     os.chdir(ROOT)
     action = sys.argv[1]
+    if action.endswith("-clean") and os.environ.get("CASE", "clean").lower() != "clean":
+        raise ValueError("Clean GLS requires CASE=clean")
     if action == "gls-golden":
         simulate(selected("RUN_DIR", genus.RUNS / "last_run.txt"))
     elif action == "report-golden":
         out = selected("GLS_DIR", GLS / "last_run.txt")
         print(f"GLS_DIR={out}")
         archive(out, os.environ.get("ORIGINAL_GLS"))
+    elif action == "gls-clean":
+        simulate(selected("RUN_DIR", genus.RUNS.with_name("clean") / "last_run.txt"), CLEAN_TOP)
+    elif action == "report-clean":
+        archive(selected("GLS_DIR", CLEAN_GLS / "last_run.txt"), top=CLEAN_TOP)
     elif action == "asic-golden":
         archive(simulate(genus.synthesize(sys.argv[2:])))
     else:
-        raise ValueError("Use make gls-golden, report-golden or asic-golden")
+        raise ValueError("Unknown GLS action: " + action)
 
 
 if __name__ == "__main__":

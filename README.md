@@ -18,6 +18,9 @@ directory sits beside the checkout and survives `make clean`.
 For [AEGIS-AES clean synthesis](backend/cadence/README.md#clean), run
 `make genus-clean-check && make genus-clean`. The clean netlist, monitor reports
 and checksums live under `build/cadence/genus/clean/`, separate from Golden.
+With both mapped netlists available, `make asic-compare` runs sequential Clean
+and Golden functional GLS, archives both and compares measured latency and QoR.
+See [steps 7–9](backend/cadence/README.md#compare) for individual targets and checks.
 
 ## How it works
 

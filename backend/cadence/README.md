@@ -1,7 +1,8 @@
 # Tổng hợp AES-128 Golden và AEGIS-AES Clean
 
 **Bước 6 của roadmap ASIC** nằm ở [phần AEGIS-AES Clean](#clean).
-Các bước đánh số 1–8 bên dưới dành cho Golden.
+**Bước 7–9 của roadmap ASIC** nằm ở [phần GLS và so sánh](#compare).
+Các mục 1–8 đầu trang hướng dẫn riêng cho Golden.
 
 Nếu đã tổng hợp thành công, chuyển thẳng đến [bước 6](#gls).
 Để chạy lại từ đầu sau khi kiểm tra môi trường ở bước 2, dùng `make asic-golden`
@@ -323,3 +324,84 @@ PY
 Kiểm tra thêm phiên bản Genus. Chênh lệch diện tích bao gồm cả khác biệt về
 wrapper, điều khiển giao dịch và logic bảo vệ. Cần clean GLS và kiểm tra
 giao diện trước khi dùng chênh lệch làm kết quả nghiên cứu.
+
+<a id="compare"></a>
+## Bước 7–9 của roadmap ASIC — Clean GLS, evidence và so sánh
+
+Chạy tại checkout có sẵn hai thư mục Genus. Lệnh dưới đây dùng Icarus và
+model như ở phần Golden. Mỗi lần chạy tạo gói mới, không gọi Genus hay Innovus.
+Trên máy dùng chung nên chạy tuần tự và giữ thư mục riêng.
+
+```bash
+cd /home/thinh_work/AEGIS-AES-genus
+cat build/cadence/genus/{golden,clean}/last_run.txt
+(umask 077 && nice -n 10 make asic-compare)
+```
+
+Trước khi chạy, đối chiếu hai đường dẫn. Khi có nhiều job, truyền trực tiếp
+`GOLDEN_RUN=...` và `CLEAN_RUN=...` cho `make asic-compare`. Lệnh lấy cố định
+hai đường dẫn từ đầu. Với Golden đời đầu chưa có hash khi synthesize, cần
+gói Golden đã xác minh cho đúng run (`GOLDEN_EVIDENCE=...`, mặc định lấy
+từ `../AEGIS-AES-evidence/golden/last_run.txt`). Script kiểm tra gói và so
+tất cả hash đầu ra Genus với lần GLS trước. Mốc hash đầu tiên vẫn là GLS.
+
+### 7. Functional GLS
+
+Có thể chạy riêng từng mục thay cho lệnh gộp.
+
+```bash
+make gls-clean CASE=clean RUN_DIR="$(cat build/cadence/genus/clean/last_run.txt)"
+```
+
+Testbench dùng chung chỉ đọc cổng ngoài. Sau kiểm tra reset, cả hai bản
+phải trả đúng 50 kết quả theo thứ tự (2 FIPS, 16 KAT và 32 dòng MCT đầu).
+Chấm dữ liệu và valid trong cả các chu kỳ chờ, đổi khóa và sau giao dịch cuối.
+Đo từ cạnh lên nhận block đến cạnh lên phát kết quả mới, lấy mẫu ở cạnh
+xuống kế tiếp. Không tính nạp khóa. File `gls.json` ghi 50 độ trễ theo chu kỳ.
+
+Riêng Clean, trước reset giữa chừng, một block toàn 0 phải tạo cảnh báo
+RED, status 0x08, không alarm. Reset xóa cảnh báo. Trong 50 giao dịch
+sau đó, alarm, warning và status phải luôn bằng 0. Đây là kiểm tra cho
+đúng tập dữ liệu này. X hoặc Z trên các cổng được chấm cũng gây lỗi.
+Dùng `-gno-specify -Ttyp`, không SDF. Chu kỳ testbench 10 ns không xác nhận timing.
+
+### 8. Lưu evidence
+
+```bash
+make report-clean GLS_DIR="$(cat build/gls/clean/last_run.txt)"
+```
+
+Thư mục `../AEGIS-AES-evidence/clean/` giữ từng gói ở chế độ 0700.
+Gói có toàn bộ báo cáo và checksum Clean, netlist, SDC, log, manifest,
+`metrics.json` và `metrics.csv`. Không đóng gói model Cadence hay binary mô phỏng.
+Đường dẫn GLS Clean tách biệt với Golden. Kiểm tra gói ngay cả sau khi đã
+dọn build. Chỉ con trỏ đến lần chạy gần nhất thay đổi.
+
+### 9. So sánh hai gói đã lưu
+
+Nếu log Golden cũ thiếu latency, chạy lại GLS trên chính netlist đã có
+bằng `make gls-golden && make report-golden` hoặc dùng lệnh gộp ở trên.
+
+```bash
+make compare-asic
+BASE=/home/thinh_work/AEGIS-AES-evidence
+for kind in golden clean comparison
+do
+    D=$(cat "$BASE/$kind/last_run.txt") && (cd "$D" && sha256sum -c SHA256SUMS) || break
+done
+cat "$(cat "$BASE/comparison/last_run.txt")/comparison.csv"
+```
+
+Có thể chỉ định `GOLDEN_EVIDENCE=...` và `CLEAN_EVIDENCE=...` cho
+`make compare-asic`. Lệnh này dùng trực tiếp các gói, không cần build hay simulator.
+Phải khớp corner, chu kỳ, điện áp, nhiệt độ, phiên bản công cụ, hash Liberty,
+LEF, SDC đầu vào, model, testbench và vector. Kiểm tra lại checksum và QoR,
+yêu cầu area khớp LEF. Khác điều kiện hoặc thiếu latency thì dừng.
+
+Gói `comparison/` lưu `comparison.json` gồm đường dẫn và hash của hai manifest,
+`comparison.csv` và `latency.csv` từng block. Delta = Clean − Golden.
+Phần trăm thay đổi = 100 × delta / Golden. Slack tính theo ps, không suy ra
+Fmax từ slack. PASS của phép so sánh chỉ xác nhận dữ liệu có thể so sánh.
+Đọc riêng slack, TNS và số path vi phạm. Diện tích cell là ước lượng pre-layout
+cho toàn thiết kế gồm cả wrapper. Chưa đo power, chưa tách chi phí từng monitor.
+Giữ các gói trong lab, không đưa log, netlist hoặc file công nghệ lên GitHub.

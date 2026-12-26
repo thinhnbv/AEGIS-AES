@@ -6,6 +6,9 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
+
+import compare_asic as pair
 
 import gls_golden as flow
 
@@ -19,6 +22,44 @@ class GoldenGLS(unittest.TestCase):
                 log.write_text(text)
                 with self.assertRaises(ValueError):
                     flow.check_pass(log)
+
+    def test_clean_latency_rejects_wrong_top_missing_and_duplicate_rows(self):
+        with tempfile.TemporaryDirectory() as d:
+            log = Path(d) / "simulation.log"
+            rows = [f"[LATENCY] block={i} cycles=54" for i in range(1, 51)]
+            log.write_text("\n".join(rows + [flow.CLEAN_PASS]))
+            self.assertEqual(flow.check_pass(log, flow.CLEAN_TOP), [54] * 50)
+            for broken in [rows + [flow.PASS], rows[1:] + [flow.CLEAN_PASS],
+                           rows[:49] + [rows[0], flow.CLEAN_PASS], rows + [flow.CLEAN_PASS, "FATAL: x"]]:
+                log.write_text("\n".join(broken))
+                with self.assertRaises(ValueError):
+                    flow.check_pass(log, flow.CLEAN_TOP)
+
+    def test_compare_validates_inputs_and_measures_deltas(self):
+        with tempfile.TemporaryDirectory() as d, patch.object(pair, "ARCHIVE", Path(d) / "pair"):
+            gold, clean = Path(d) / "gold", Path(d) / "clean"
+            for directory in (gold, clean):
+                directory.mkdir()
+                (directory / "SHA256SUMS").write_text("fixture")
+            g = dict(cells=4, combinational=3, sequential=1, cell_area_um2=10, setup_slack_ps=5,
+                     tns_ps=0, violating_paths=0, latency_min_cycles=54, latency_max_cycles=54,
+                     latency_mean_cycles=54)
+            c = dict(g, cells=5, combinational=4, cell_area_um2=15, setup_slack_ps=-1)
+            first = (g, {"sdc_sha256": "same"}, [54] * 50)
+            with patch.object(pair, "read_bundle", side_effect=[first, (c, {"sdc_sha256": "other"}, [54] * 50)]):
+                with self.assertRaisesRegex(ValueError, "sdc_sha256"):
+                    pair.compare(gold, clean)
+            self.assertFalse(pair.ARCHIVE.exists())
+            with patch.object(pair, "read_bundle", side_effect=[first, (c, first[1], [54] * 50)]):
+                pair.compare(gold, clean)
+            out = Path((pair.ARCHIVE / "last_run.txt").read_text().strip())
+            delta = json.loads((out / "comparison.json").read_text())["clean_minus_golden"]
+            self.assertEqual(delta["cell_area_um2_pct"], 50)
+            self.assertEqual(delta["setup_slack_ps"], -6)
+            self.assertEqual(len((out / "latency.csv").read_text().splitlines()), 51)
+            (out / "latency.csv").write_text("changed")
+            with self.assertRaisesRegex(ValueError, "Checksum"):
+                flow.check_sums(out, ["comparison.json", "comparison.csv", "latency.csv"])
 
     def test_lab_targets_and_archive_integrity(self):
         generic = flow.ROOT / "build/baseline/generic.v"
@@ -103,6 +144,31 @@ echo AEGIS_GENUS_COMPLETE
             self.assertEqual(json.loads((saved / "metrics.json").read_text())["netlist_hashed_at"], "gls")
             self.assertTrue((saved / "manual_unverified/simulation.log").exists())
             self.assertFalse(list(saved.rglob("typical.v")) + list(saved.rglob("*.vvp")))
+            # Exercise both actual compiles with portable RTL in place of the clean netlist.
+            clean = root / "build/cadence/genus/clean/mock"
+            shutil.copytree(run, clean)
+            top = flow.CLEAN_TOP
+            paths = (root / "backend/cadence/clean.f").read_text().splitlines()
+            (clean / (top + ".v")).write_text("\n".join((root / p).read_text() for p in paths))
+            shutil.copy(root / "rtl/aegis/aegis_defs.vh", kit)
+            shutil.copy(clean / "input.sdc", clean / (top + ".sdc"))
+            (clean / "qor.rpt").write_text(qor.read_text().replace(flow.TOP, top))
+            (clean / "elaborated.rpt").write_text("mock hierarchy\n")
+            for pin, name in flow.genus.STATUS.items():
+                (clean / name).write_text(f"Endpoint: {pin}\nSlack: 123\n")
+            summary.update(top=top, outputs_sha256=flow.hashes(clean, flow.genus.outputs(top)),
+                           security_outputs=dict.fromkeys(flow.genus.STATUS, "PATH"))
+            flow.save_json(clean / "summary.json", summary)
+            sums = flow.hashes(clean, [*flow.genus.outputs(top), "summary.json"])
+            (clean / "SHA256SUMS").write_text("".join(f"{v}  {k}\n" for k, v in sums.items()))
+            self.assertIn(flow.CLEAN_PASS, make("gls-clean", "RUN_DIR=" + str(clean)))
+            make("report-clean")
+            self.assertIn("Verified both GLS bundles", make("compare-asic"))
+            pair_dir = latest(archive.with_name("comparison"))
+            verified = latest(archive.with_name("clean"))
+            (verified / "genus/sec_alarm.rpt").write_text("tampered")
+            self.assertIn("Checksum mismatch", make("compare-asic", fail=True))
+            self.assertEqual(pair_dir, latest(archive.with_name("comparison")))
             simulation = gls / "simulation.log"
             original_log = simulation.read_bytes()
             simulation.write_bytes(original_log + b"\n")

@@ -80,6 +80,10 @@ help:
 	@echo 'make genus-golden        - run the AES-128 baseline in Genus (CORNER=typical PERIOD_NS=10)'
 	@echo 'make genus-clean-check   - check AEGIS clean sources and kit without starting Genus'
 	@echo 'make genus-clean         - synthesize aegis_aes_top (CASE=clean, all five monitors)'
+	@echo 'make gls-clean           - functional clean GLS on an existing Genus netlist'
+	@echo 'make report-clean        - validate and archive clean GLS outside the checkout'
+	@echo 'make compare-asic        - compare two verified GLS bundles, no simulation'
+	@echo 'make asic-compare        - sequential clean + golden GLS and comparison, no synthesis'
 	@echo 'make gls-golden          - simulate a Genus netlist with Icarus (RUN_DIR, CELL_MODEL)'
 	@echo 'make report-golden       - archive the validated GLS run and metrics outside build/ (GLS_DIR)'
 	@echo 'make asic-golden         - fresh Genus synthesis, functional GLS and evidence'
@@ -132,6 +136,14 @@ gls-golden report-golden:
 	@$(PYTHON) scripts/gls_golden.py $@
 asic-golden:
 	@$(PYTHON) scripts/gls_golden.py $@ $(GENUS_FLAGS)
+
+.PHONY: gls-clean report-clean compare-asic asic-compare
+gls-clean report-clean:
+	$(if $(filter-out clean,$(CASE)),$(error $@ requires CASE=clean))
+	@$(PYTHON) scripts/gls_golden.py $@
+compare-asic asic-compare:
+	$(if $(filter-out clean,$(CASE)),$(error $@ requires CASE=clean))
+	@$(PYTHON) -u scripts/compare_asic.py $(if $(filter asic-compare,$@),--simulate)
 
 # A portable check for the exact top and source set used by Cadence.
 BASELINE_DIR = $(BUILD)/baseline
