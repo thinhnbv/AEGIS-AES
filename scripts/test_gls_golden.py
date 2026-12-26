@@ -9,11 +9,20 @@ import unittest
 from unittest.mock import patch
 
 import compare_asic as pair
+import multicorner
 
 import gls_golden as flow
 
 
 class GoldenGLS(unittest.TestCase):
+    def test_mapped_library_and_conditions_are_distinct(self):
+        report = (" Technology libraries: gpdk045bc\n                       physical_cells\n"
+                  "                       gpdk045bc\n Operating conditions: slow\n")
+        self.assertTrue(multicorner.check_mapping(report, "gpdk045bc", "slow"))
+        self.assertFalse(multicorner.check_mapping(report, "gpdk045wc", "slow"))
+        self.assertFalse(multicorner.check_mapping(report, "gpdk045bc", "fast"))
+        self.assertFalse(multicorner.check_mapping("", "typical", "typical"))
+
     def test_pass_requires_exactly_one_marker_and_no_errors(self):
         with tempfile.TemporaryDirectory() as d:
             log = Path(d) / "simulation.log"
@@ -176,11 +185,13 @@ echo AEGIS_GENUS_COMPLETE
             shutil.copy(clean / (top + ".v"), kit / "clean.v")
             for corner, voltage, temp_c in (("slow", 1.08, 125), ("typical", 1.2, 25), ("fast", 1.32, 0)):
                 (kit / "timing" / (corner + ".lib")).write_text(
+                    f'library(test_{corner}) {{\ndefault_operating_conditions : {corner};\n'
                     f'nom_voltage : {voltage};\nnom_temperature : {temp_c};\n'
                     'nom_process : 1;\ntime_unit : "1ns";\ncell(X) {\n area : 2.0;\n}\n')
             stub.write_text(stub.read_text() + """
 corner=$(basename "$AEGIS_LIB" .lib)
-echo "Technology library: $corner" > area.rpt
+echo "Technology library: test_$corner" > area.rpt
+echo "Operating conditions: $corner (balanced_tree)" >> area.rpt
 if [ "$AEGIS_TOP" = aegis_aes_top ]; then
   cp "$GPDK/clean.v" aegis_aes_top.v
   cp input.sdc aegis_aes_top.sdc

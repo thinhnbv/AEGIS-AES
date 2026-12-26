@@ -37,9 +37,20 @@ def inputs():
         if (info["time_unit"] != "1ns" or float(info["nom_process"]) != 1
                 or (float(info["nom_voltage"]), float(info["nom_temperature"])) != pvt):
             raise ValueError("Unexpected GPDK045 corner metadata: " + str(path))
-        libs[corner] = g.sha256(path)
+        text = path.read_text(errors="replace")
+        lib = re.search(r'(?m)^\s*library\s*\(\s*"?([\w.-]+)"?\s*\)', text)
+        default = re.search(r'(?m)^\s*default_operating_conditions\s*:\s*"?([\w.-]+)"?\s*;', text)
+        if not lib or not default or default[1] != corner:
+            raise ValueError("Unexpected library or default operating conditions: " + str(path))
+        libs[corner] = dict(sha256=g.sha256(path), name=lib[1])
     return dict(libraries=libs, lef_sha256=g.sha256(kit / "gsclib045.lef"),
                 model_sha256=g.sha256(model), verification_sha256=gls.hashes(g.ROOT, [gls.TB, *gls.VECTORS]))
+
+
+def check_mapping(area, name, corner):
+    mapped = re.search(r"(?im)^\s*Technology librar(?:y|ies):\s*(\S+)", area)
+    active = re.search(r"(?im)^\s*Operating conditions:\s*(\S+)", area)
+    return bool(mapped and mapped[1] == name and active and active[1] == corner)
 
 
 def check_row(bundle, corner, design, commit, pinned, common):
@@ -49,12 +60,14 @@ def check_row(bundle, corner, design, commit, pinned, common):
             or metrics["genus_dirty"] is not False or metrics["gls_dirty"] is not False
             or metrics["netlist_hashed_at"] != "synthesis"):
         raise ValueError("Checkout or netlist provenance mismatch")
-    if (cond["corner"] != corner or cond["lib_sha256"] != pinned["libraries"][corner]
+    if (cond["corner"] != corner or cond["lib_sha256"] != pinned["libraries"][corner]["sha256"]
             or (float(cond["voltage_v"]), float(cond["temperature_c"])) != PVT[corner]
             or cond["period_ns"] != 10):
         raise ValueError("Corner or clock mismatch")
     area = (bundle / "genus/area.rpt").read_text()
-    if not re.search(r"(?im)^\s*Technology library:\s*" + corner + r"\s*$", area):
+    # With LEF, Genus lists the logical library alongside physical_cells.
+    name = pinned["libraries"][corner]["name"]
+    if not check_mapping(area, name, corner):
         raise ValueError("Wrong mapped library in " + str(bundle / "genus/area.rpt"))
     for k in ("lef_sha256", "model_sha256", "verification_sha256"):
         if cond[k] != pinned[k]:

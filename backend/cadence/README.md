@@ -498,6 +498,13 @@ Bước này giữ nguyên cả năm monitor của Clean.
 | typical | 1,20 V | 25 °C | `typical.lib` |
 | fast | 1,32 V | 0 °C | `fast.lib` |
 
+Trong bộ thư viện ví dụ tại lab, `slow.lib` khai báo `gpdk045bc`,
+`fast.lib` khai báo `gpdk045wc`, còn `typical.lib` khai báo `typical`.
+Script đọc tên logic từ chính Liberty và kiểm tra riêng trường
+`Operating conditions` trong báo cáo của Genus. Khi đã đọc LEF, báo cáo
+có thể liệt kê thêm `physical_cells`. Dùng thông số PVT và điều kiện
+đã xác minh để gán corner, không suy từ hậu tố của tên thư viện.
+
 ### Chạy trên lab
 
 Từ checkout sạch trên nhánh `verif/repro-baseline`, dùng môi trường của bước 6–9.
