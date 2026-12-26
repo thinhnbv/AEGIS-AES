@@ -73,7 +73,8 @@ class GoldenGLS(unittest.TestCase):
                 (root / name).symlink_to(flow.ROOT / name)
             kit = Path(temp) / "mock kit"
             (kit / "timing").mkdir(parents=True)
-            (kit / "timing/typical.lib").write_text("cell(X) {\n area : 2.0;\n}\n")
+            (kit / "timing/typical.lib").write_text(
+                "nom_voltage : 1.2;\nnom_temperature : 25;\ncell(X) {\n area : 2.0;\n}\n")
             (kit / "gsclib045.lef").write_text("MACRO X\n SIZE 1 BY 2 ;\nEND X\n")
             model = kit / "typical.v"
             model.write_text("module MOCK_CELL; endmodule\n")
