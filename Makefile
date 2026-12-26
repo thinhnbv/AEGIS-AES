@@ -85,6 +85,8 @@ help:
 	@echo 'make compare-asic        - compare two verified GLS bundles, no simulation'
 	@echo 'make multicorner-check   - check the three GPDK045 corners, RTL and GLS model (no license)'
 	@echo 'make multicorner         - synthesize and check Golden and Clean at slow, typical and fast'
+	@echo 'make stratus-gls-check   - verify step-11 evidence and STRATUS SVT models'
+	@echo 'make stratus-gls         - replay six netlists against two SVT models (no SDF)'
 	@echo 'make ablation-check      - verify step-9 evidence, tools and study inputs (no license)'
 	@echo 'make ablation            - sequential leave-one-out area study with Genus and Icarus'
 	@echo 'make asic-compare        - sequential clean + golden GLS and comparison, no synthesis'
@@ -147,6 +149,12 @@ multicorner-check multicorner:
 	$(if $(filter-out 10 10.0,$(PERIOD_NS)),$(error $@ requires PERIOD_NS=10))
 	$(if $(filter 1,$(NO_LEF)),$(error $@ requires LEF))
 	@nice -n 10 $(PYTHON) -u scripts/multicorner.py $(if $(filter multicorner-check,$@),--check)
+
+.PHONY: stratus-gls-check stratus-gls
+stratus-gls-check stratus-gls:
+	$(if $(filter-out clean,$(CASE)),$(error $@ requires CASE=clean))
+	$(if $(filter-out iverilog,$(SIM)),$(error $@ requires SIM=iverilog))
+	@nice -n 15 $(PYTHON) -Bu scripts/stratus_gls.py $(if $(filter stratus-gls-check,$@),--check)
 
 .PHONY: ablation-check ablation
 ablation-check ablation:

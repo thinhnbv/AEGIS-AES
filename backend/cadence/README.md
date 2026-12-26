@@ -551,3 +551,51 @@ Giữ netlist, báo cáo và log tại lab.
   Icarus kiểm tra 50 kết quả với `-gno-specify -Ttyp`, không SDF.
   Corner áp dụng cho tổng hợp và ước lượng setup pre-layout.
   Chưa kiểm tra hold, MMMC trên cùng netlist, timing sau routing hay signoff.
+
+<a id="stratus-gls"></a>
+
+## Bước 12.3 — Functional GLS với STRATUS GPDK045 SVT
+
+Chạy lại mỗi netlist Golden và Clean từ ba corner tổng hợp của bước 11
+với cả hai model Verilog `fast_vdd1v2_basicCells.v` và
+`slow_vdd1v2_basicCells.v` trong `gsclib045_svt/verilog/`. Mặc định
+`STRATUS_GPDK` trỏ tới
+`$HOME/cadence/installs/STRATUS2502/share/stratus/techlibs/GPDK045`.
+Chỉ dùng các model có sẵn tại lab. Không đưa thư viện hay evidence lên GitHub.
+
+Từ checkout sạch cùng cấp với `AEGIS-AES-evidence/`, kiểm tra tải trước khi chạy.
+Có thể đặt `MULTICORNER_DIR` thành đường dẫn tuyệt đối đến lần chạy bước 11
+cụ thể. Mặc định script đọc `multicorner/last_run.txt` khi bắt đầu.
+
+```bash
+uptime
+df -h .
+make stratus-gls-check && make -j1 stratus-gls
+```
+
+[Script](../../scripts/stratus_gls.py) xác minh checksum, các báo cáo Genus,
+testbench, vector và kết quả gốc. Script dùng khóa riêng, chạy tuần tự với
+`nice -n 15` và giới hạn mỗi lệnh Icarus ở 300 giây. Biến `CELL_MODEL`
+của các bước trước không thay đổi hai model được chọn. Không gọi Genus,
+Innovus hay Quantus. Không thay đổi netlist và các con trỏ bước 11.
+
+Một lượt cần đúng 50 kết quả và 50 latency khớp từng block với chính
+netlist đó ở bước 11. Clean còn kiểm tra cảnh báo RED, reset và các
+chân security. Tổng 600 kết quả là 12 lần chạy **cùng 50 vector**.
+Các nhãn `fast` và `slow` ở cột model chỉ chọn file Verilog.
+Icarus dùng `-gno-specify -Ttyp`, không SDF. Kết quả chỉ kiểm tra chức năng
+trên các vector này. Cần đánh giá riêng timing, RC, diện tích và power
+khi đổi LEF hoặc Liberty.
+
+```bash
+B=/home/thinh_work/AEGIS-AES-evidence/stratus-gls
+D=$(cat "$B/last_run.txt") && echo "$D"
+(cd "$D" && sha256sum --quiet -c SHA256SUMS && cat results.csv)
+```
+
+Mỗi lần chạy có `study.json`, thông tin nguồn bước 11 và hash của hai model.
+Bên dưới `<corner tổng hợp>/<design>/<model>/` có `compile.log`,
+`simulation.log` và `gls.json` (lệnh, phiên bản tool, hash và latency).
+`last_run.txt` chỉ cập nhật sau khi đủ 12 lượt và xác minh checksum.
+Khi lỗi, đọc `last_attempt.txt` và `study.json` trước khi chạy lại.
+Không dùng kết quả của lần trước để kết luận về lần thử bị lỗi.

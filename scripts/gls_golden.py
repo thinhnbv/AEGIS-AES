@@ -94,13 +94,13 @@ def check_pass(log, top=TOP, legacy=False, *, marker=None):
     return [int(m[2]) for m in rows]
 
 
-def simulate(run, top=TOP, *, base=None):
+def simulate(run, top=TOP, *, base=None, model=None):
     _, inputs = check_genus(run, top)
     clean = top == CLEAN_TOP
     if base is None:
         base = CLEAN_GLS if clean else GLS
     kind = "clean" if clean else "golden"
-    model = Path(os.environ.get("CELL_MODEL") or DEFAULT_MODEL).expanduser().resolve(strict=True)
+    model = Path(model or os.environ.get("CELL_MODEL") or DEFAULT_MODEL).expanduser().resolve(strict=True)
     compiler, runtime = shutil.which("iverilog"), shutil.which("vvp")
     if not compiler or not runtime:
         raise ValueError("Both iverilog and vvp must be on PATH")
