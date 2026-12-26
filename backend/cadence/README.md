@@ -3,6 +3,7 @@
 **Bước 6 của roadmap ASIC** nằm ở [phần AEGIS-AES Clean](#clean).
 **Bước 7–9 của roadmap ASIC** nằm ở [phần GLS và so sánh](#compare).
 **Bước 10** đo [chi phí diện tích của từng monitor](#ablation).
+**Bước 11** [tổng hợp Golden và Clean tại ba corner](#multicorner).
 Các mục 1–8 đầu trang hướng dẫn riêng cho Golden.
 
 Nếu đã tổng hợp thành công, chuyển thẳng đến [bước 6](#gls).
@@ -482,3 +483,64 @@ chia sẻ logic giữa các khối. Phép đo KLG vẫn tính một thanh ghi đ
 thời điểm trả kết quả. Phép đo ORC bao gồm thay đổi xử lý tham chiếu trong
 KLG. Vì vậy mỗi dòng là chi phí biên trong cấu hình đang xét. Chênh lệch
 nhỏ cần được kiểm tra độ lặp lại trước khi xếp hạng.
+
+<a id="multicorner"></a>
+
+## Bước 11 của roadmap ASIC — Multi-corner synthesis
+
+So sánh Golden và Clean ở cùng chu kỳ 10 ns, cùng LEF và cùng bộ vector.
+Mỗi dòng là một lần Genus tổng hợp độc lập, kể cả hai dòng typical.
+Bước này giữ nguyên cả năm monitor của Clean.
+
+| Corner GPDK045 | Điện áp | Nhiệt độ | Liberty |
+| --- | ---: | ---: | --- |
+| slow | 1,08 V | 125 °C | `slow.lib` |
+| typical | 1,20 V | 25 °C | `typical.lib` |
+| fast | 1,32 V | 0 °C | `fast.lib` |
+
+### Chạy trên lab
+
+Từ checkout sạch trên nhánh `verif/repro-baseline`, dùng môi trường của bước 6–9.
+Kiểm tra tải và dung lượng trước khi chạy. `multicorner-check` đọc đầu vào
+và kiểm tra công cụ trên PATH mà chưa chạy Genus.
+
+```bash
+cd /home/thinh_work/AEGIS-AES-genus
+git status -sb
+uptime
+df -h .
+make multicorner-check && make -j1 multicorner
+```
+
+[Script](../../scripts/multicorner.py) dùng `nice -n 10`, có khóa riêng,
+chạy tuần tự sáu lượt, tối đa 45 phút mỗi lần gọi Genus. Đợi tới dòng
+`COMPLETE`. Giữ nguyên checkout và thư viện trong suốt quá trình.
+Ghi lại `STUDY_DIR` để đối chiếu. Thư mục tạm dưới `build/multicorner/`
+tách biệt với các lần chạy đơn. Không thay đổi con trỏ của bước 6–10.
+
+### Kiểm tra evidence
+
+```bash
+BASE=/home/thinh_work/AEGIS-AES-evidence/multicorner
+D=$(cat "$BASE/last_run.txt") && echo "$D"
+(cd "$D" && sha256sum --quiet -c SHA256SUMS && cat multicorner.csv)
+```
+
+`last_run.txt` chỉ cập nhật sau khi đã xác minh đủ sáu gói và ba phép so sánh.
+Nếu gặp lỗi, đọc `study.json` ở thư mục do `last_attempt.txt` trỏ tới, log
+của từng thiết kế và đường dẫn scratch. Mỗi lần chạy tạo thư mục mới.
+Giữ netlist, báo cáo và log tại lab.
+
+- `multicorner.csv` chứa sáu dòng. `overhead_pct` của Clean bằng
+  100 × (diện tích Clean / diện tích Golden − 1) tại **cùng corner**.
+  Diện tích cell tính theo µm² và được đối chiếu với LEF.
+- Mỗi corner có `golden/`, `clean/` và `comparison/`. Đọc `timing.rpt`,
+  `qor.rpt`, `comparison.csv` và `latency.csv` khi cần kiểm tra từng kết quả.
+  Script kiểm tra thư viện trong báo cáo diện tích, các hash đầu vào và độ
+  trễ từng giao dịch của cùng một thiết kế giữa các corner.
+- `setup` là `VIOLATED` khi slack hoặc TNS âm, hoặc số path vi phạm dương.
+  Một lần chạy hoàn tất vẫn có thể vi phạm setup. Đơn vị thời gian trong báo cáo là ps.
+- Cả sáu netlist dùng cùng model chức năng `typical.v` theo mặc định.
+  Icarus kiểm tra 50 kết quả với `-gno-specify -Ttyp`, không SDF.
+  Corner áp dụng cho tổng hợp và ước lượng setup pre-layout.
+  Chưa kiểm tra hold, MMMC trên cùng netlist, timing sau routing hay signoff.

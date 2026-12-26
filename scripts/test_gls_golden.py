@@ -69,7 +69,8 @@ class GoldenGLS(unittest.TestCase):
             root.mkdir()
             shutil.copy(flow.ROOT / "Makefile", root)
             shutil.copytree(flow.ROOT / "scripts", root / "scripts")
-            for name in ("rtl", "verif", "backend"):
+            shutil.copytree(flow.ROOT / "rtl", root / "rtl")
+            for name in ("verif", "backend"):
                 (root / name).symlink_to(flow.ROOT / name)
             kit = Path(temp) / "mock kit"
             (kit / "timing").mkdir(parents=True)
@@ -167,6 +168,44 @@ echo AEGIS_GENUS_COMPLETE
             self.assertIn("Verified both GLS bundles", make("compare-asic"))
             pair_dir = latest(archive.with_name("comparison"))
             verified = latest(archive.with_name("clean"))
+
+            # The corner driver must isolate its pointers and keep negative setup slack.
+            fake_git = kit / "git"
+            fake_git.write_text("#!/bin/sh\nif [ \"$1\" = rev-parse ]; then echo fixture; fi\n")
+            fake_git.chmod(0o700)
+            shutil.copy(clean / (top + ".v"), kit / "clean.v")
+            for corner, voltage, temp_c in (("slow", 1.08, 125), ("typical", 1.2, 25), ("fast", 1.32, 0)):
+                (kit / "timing" / (corner + ".lib")).write_text(
+                    f'nom_voltage : {voltage};\nnom_temperature : {temp_c};\n'
+                    'nom_process : 1;\ntime_unit : "1ns";\ncell(X) {\n area : 2.0;\n}\n')
+            stub.write_text(stub.read_text() + """
+corner=$(basename "$AEGIS_LIB" .lib)
+echo "Technology library: $corner" > area.rpt
+if [ "$AEGIS_TOP" = aegis_aes_top ]; then
+  cp "$GPDK/clean.v" aegis_aes_top.v
+  cp input.sdc aegis_aes_top.sdc
+  sed -i s/aes128_golden_top/aegis_aes_top/ qor.rpt
+  echo hierarchy > elaborated.rpt
+  for pin in sec_alarm sec_warning; do echo "Endpoint: $pin Slack: 20" > "$pin.rpt"; done
+  for i in 0 1 2 3 4; do echo "Endpoint: sec_status[$i] Slack: 20" > "sec_status_${i}.rpt"; done
+  if [ "$corner" = slow ]; then sed -i 's/2295.8    0.0         0/-20 -20 1/' qor.rpt; fi
+fi
+""")
+            multi = archive.with_name("multicorner")
+            self.assertIn("PREFLIGHT OK: slow", make("multicorner-check"))
+            self.assertFalse(multi.exists())
+            self.assertIn("runs with setup violations: 1", make("multicorner"))
+            study = latest(multi)
+            self.assertEqual(len((study / "multicorner.csv").read_text().splitlines()), 7)
+            self.assertEqual(latest(archive), saved)
+            self.assertEqual(latest(archive.with_name("comparison")), pair_dir)
+            self.assertEqual(latest(root / "build/cadence/genus/golden"), run)
+            subprocess.run(["sha256sum", "--quiet", "-c", "SHA256SUMS"], cwd=study, check=True)
+            stub.write_text(stub.read_text() + "echo 'Technology library: fast' > area.rpt\n")
+            self.assertIn("Wrong mapped library", make("multicorner", fail=True))
+            self.assertEqual(latest(multi), study)
+            partial = Path((multi / "last_attempt.txt").read_text().strip())
+            self.assertEqual(json.loads((partial / "study.json").read_text())["status"], "INCOMPLETE")
             (verified / "genus/sec_alarm.rpt").write_text("tampered")
             self.assertIn("Checksum mismatch", make("compare-asic", fail=True))
             self.assertEqual(pair_dir, latest(archive.with_name("comparison")))

@@ -27,6 +27,11 @@ cell area when omitting one monitor at a time. With the verified step-9
 bundles, run `make ablation-check && make -j1 ablation` on the lab host.
 The five area differences are conditional and cannot be added together.
 
+[Step 11](backend/cadence/README.md#multicorner) runs six independent
+Golden and Clean mappings at slow, typical and fast with a 10 ns clock.
+Run `make multicorner-check && make -j1 multicorner` on the lab host.
+Review setup violations separately from functional GLS results.
+
 ## How it works
 
 ```

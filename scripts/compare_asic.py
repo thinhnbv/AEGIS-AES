@@ -47,7 +47,7 @@ def read_bundle(folder, top):
     return metrics, conditions, gls["latency_cycles"]
 
 
-def compare(golden, clean):
+def compare(golden, clean, *, dest=None):
     g, common, gc = read_bundle(golden, TOP)
     c, other, cc = read_bundle(clean, CLEAN_TOP)
     mismatches = [k for k in common if common[k] is None or common[k] != other[k]]
@@ -64,8 +64,12 @@ def compare(golden, clean):
         "conditions": common, "golden": g, "clean": c, "clean_minus_golden": delta,
         "sources": {str(d): sha256(d / "SHA256SUMS") for d in (golden, clean)},
     }
-    ARCHIVE.mkdir(parents=True, exist_ok=True)
-    dest = Path(tempfile.mkdtemp(prefix="pair.", dir=ARCHIVE))
+    publish = dest is None
+    if publish:
+        ARCHIVE.mkdir(parents=True, exist_ok=True)
+        dest = Path(tempfile.mkdtemp(prefix="pair.", dir=ARCHIVE))
+    else:
+        dest.mkdir()
     save_json(dest / "comparison.json", data)
     with (dest / "comparison.csv").open("w", newline="") as stream:
         writer = csv.writer(stream)
@@ -81,11 +85,13 @@ def compare(golden, clean):
     names = ["comparison.json", "comparison.csv", "latency.csv"]
     (dest / "SHA256SUMS").write_text("".join(f"{sha256(dest / f)}  {f}\n" for f in names))
     flow.check_sums(dest, names)
-    flow.point_to(dest, ARCHIVE / "last_run.txt")
+    if publish:
+        flow.point_to(dest, ARCHIVE / "last_run.txt")
     print(f"GOLDEN_EVIDENCE={golden}\nCLEAN_EVIDENCE={clean}\nCOMPARISON_DIR={dest}")
     print((dest / "comparison.csv").read_text().strip())
     print("Changed latency blocks:", delta["blocks_with_latency_change"])
     print("[PASS] Verified both GLS bundles and comparison checksums")
+    return data
 
 
 def main():

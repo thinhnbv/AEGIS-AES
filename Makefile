@@ -83,6 +83,8 @@ help:
 	@echo 'make gls-clean           - functional clean GLS on an existing Genus netlist'
 	@echo 'make report-clean        - validate and archive clean GLS outside the checkout'
 	@echo 'make compare-asic        - compare two verified GLS bundles, no simulation'
+	@echo 'make multicorner-check   - check the three GPDK045 corners, RTL and GLS model (no license)'
+	@echo 'make multicorner         - synthesize and check Golden and Clean at slow, typical and fast'
 	@echo 'make ablation-check      - verify step-9 evidence, tools and study inputs (no license)'
 	@echo 'make ablation            - sequential leave-one-out area study with Genus and Icarus'
 	@echo 'make asic-compare        - sequential clean + golden GLS and comparison, no synthesis'
@@ -138,6 +140,13 @@ gls-golden report-golden:
 	@$(PYTHON) scripts/gls_golden.py $@
 asic-golden:
 	@$(PYTHON) scripts/gls_golden.py $@ $(GENUS_FLAGS)
+
+.PHONY: multicorner-check multicorner
+multicorner-check multicorner:
+	$(if $(filter-out clean,$(CASE)),$(error $@ requires CASE=clean))
+	$(if $(filter-out 10 10.0,$(PERIOD_NS)),$(error $@ requires PERIOD_NS=10))
+	$(if $(filter 1,$(NO_LEF)),$(error $@ requires LEF))
+	@nice -n 10 $(PYTHON) -u scripts/multicorner.py $(if $(filter multicorner-check,$@),--check)
 
 .PHONY: ablation-check ablation
 ablation-check ablation:

@@ -94,10 +94,11 @@ def check_pass(log, top=TOP, legacy=False, *, marker=None):
     return [int(m[2]) for m in rows]
 
 
-def simulate(run, top=TOP):
+def simulate(run, top=TOP, *, base=None):
     _, inputs = check_genus(run, top)
     clean = top == CLEAN_TOP
-    base = CLEAN_GLS if clean else GLS
+    if base is None:
+        base = CLEAN_GLS if clean else GLS
     kind = "clean" if clean else "golden"
     model = Path(os.environ.get("CELL_MODEL") or DEFAULT_MODEL).expanduser().resolve(strict=True)
     compiler, runtime = shutil.which("iverilog"), shutil.which("vvp")
@@ -177,8 +178,9 @@ def validate_gls(out, run, top):
     return run, meta, gls
 
 
-def archive(out, original=None, top=TOP):
-    archive_dir = CLEAN_ARCHIVE if top == CLEAN_TOP else ARCHIVE
+def archive(out, original=None, top=TOP, *, dest=None):
+    publish = dest is None
+    archive_dir = (CLEAN_ARCHIVE if top == CLEAN_TOP else ARCHIVE) if publish else dest.parent
     manifest_hash = sha256(out / "gls.json")
     run, meta, gls = validate_gls(out, None, top)
     inputs = gls["genus_sha256"]
@@ -215,9 +217,11 @@ def archive(out, original=None, top=TOP):
             sums.append(f"{sha256(stage / name)}  {name}")
         (stage / "SHA256SUMS").write_text("\n".join(sums) + "\n")
         check_sums(stage, [line.split("  ", 1)[1] for line in sums])
-        dest = archive_dir / (time.strftime("%Y%m%d_%H%M%S_") + out.name + "_" + Path(tmp).name)
+        if publish:
+            dest = archive_dir / (time.strftime("%Y%m%d_%H%M%S_") + out.name + "_" + Path(tmp).name)
         stage.rename(dest)
-    point_to(dest, archive_dir / "last_run.txt")
+    if publish:
+        point_to(dest, archive_dir / "last_run.txt")
     print(f"EVIDENCE_DIR={dest}")
     print(json.dumps(data, indent=2), flush=True)
     return dest

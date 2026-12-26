@@ -217,7 +217,7 @@ def check_clean_sources(sources):
             raise ValueError(f"Clean design requires {param}={value} in {name}")
 
 
-def synthesize(argv=None):
+def synthesize(argv=None, *, runs=None, timeout=None):
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--check", action="store_true", help="Preflight only, no license checkout")
     cli.add_argument("--corner", choices=("typical", "slow", "fast"), default="typical")
@@ -228,7 +228,8 @@ def synthesize(argv=None):
     if opts.clean and os.environ.get("CASE", "clean").lower() != "clean":
         cli.error("AEGIS synthesis requires CASE=clean")
     top = CLEAN_TOP if opts.clean else TOP
-    runs = RUNS.with_name("clean") if opts.clean else RUNS
+    if runs is None:
+        runs = RUNS.with_name("clean") if opts.clean else RUNS
     filelist = CONFIG / ("clean.f" if opts.clean else "golden.f")
     if not math.isfinite(opts.period_ns) or opts.period_ns <= 0:
         cli.error("--period-ns must be a positive finite number")
@@ -287,7 +288,7 @@ def synthesize(argv=None):
     try:
         with (run / "synthesis.log").open("w") as log:
             rc = subprocess.run(cmd, cwd=run, stdout=log, stderr=subprocess.STDOUT,
-                                env=env, stdin=subprocess.DEVNULL, check=False).returncode
+                                env=env, stdin=subprocess.DEVNULL, check=False, timeout=timeout).returncode
         result["returncode"] = rc
         if rc:
             raise ValueError(f"Genus exit code {rc}")
@@ -296,7 +297,7 @@ def synthesize(argv=None):
             result["qor"] = qor_metrics(run, result)
         result["outputs_sha256"] = {name: sha256(run / name) for name in outputs(top)}
         result["status"] = "RUN_COMPLETE"
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
         result["error"] = str(error)
         raise ValueError(f"{error}. See {run / 'synthesis.log'}") from error
     finally:
