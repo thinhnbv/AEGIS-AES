@@ -3,11 +3,13 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import shutil
 import sys
 import tempfile
 import unittest
 
 import genus_golden as flow
+import monitor_ablation as study
 
 
 GATES = """Gate    Instances     Area Library
@@ -23,6 +25,57 @@ sequential 9 0.000 0.0
 
 
 class LabRunnerTests(unittest.TestCase):
+    def test_ablation_templates_and_hierarchy(self):
+        for name in study.MONITORS:
+            top, tb, tcl = study.trial_sources(name)
+            self.assertIn("module aegis_area_trial", top)
+            self.assertIn("aegis_area_trial dut", tb)
+            self.assertIn("syn_generic\n    syn_map\n    syn_opt", tcl)
+            self.assertNotIn("u_" + name + " ", tcl)
+            modules = ["u_core", "u_tru"] + ["u_" + m for m in study.MONITORS if m != name]
+            study.hierarchy("\n".join(modules).replace("u_orc", "gen_orc.u_orc"), name)
+            with self.assertRaises(ValueError):
+                study.hierarchy("\n".join(modules[1:]), name)
+            with self.assertRaises(ValueError):
+                study.hierarchy("\n".join(modules + ["u_" + name]), name)
+        with self.assertRaises(ValueError):
+            study.trial_sources("other")
+
+    def test_ablation_signed_cost_and_checksum(self):
+        metrics = dict(area_check="MATCH", cell_area_um2=110, cells=11, combinational=10,
+                       sequential=1, setup_slack_ps=-5, tns_ps=-5, violating_paths=1)
+        result = study.row("fic", metrics, 100, 50)
+        self.assertEqual(result["saved_um2"], -10)
+        self.assertEqual(result["overhead_pct_golden"], 120)
+        with self.assertRaises(ValueError):
+            study.row("fic", dict(metrics, area_check="REVIEW"), 100, 50)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a").write_text("original")
+            study.seal(root, ["a"])
+            (root / "a").write_text("tampered")
+            with self.assertRaises(ValueError):
+                study.gls.check_sums(root, ["a"])
+
+    @unittest.skipUnless(shutil.which("iverilog") and shutil.which("vvp") and os.name == "posix",
+                         "Linux Icarus")
+    def test_all_ablation_benches(self):
+        sources = [flow.ROOT / p for p in study.FILELIST.read_text().splitlines()][:-1]
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            for name in study.MONITORS:
+                with self.subTest(omitted=name):
+                    top, tb, _ = study.trial_sources(name)
+                    (d / "trial.v").write_text(top)
+                    (d / "bench.sv").write_text(tb)
+                    subprocess.run(["iverilog", "-g2012", "-DAEGIS_CLEAN", "-I", flow.INCLUDE,
+                                    "-s", "tb_aes128_golden_top", "-o", d / "rtl.vvp", *sources,
+                                    d / "trial.v", d / "bench.sv"], cwd=flow.ROOT, check=True, timeout=60)
+                    with (d / "rtl.log").open("w") as log:
+                        subprocess.run(["vvp", d / "rtl.vvp"], cwd=flow.ROOT, stdout=log,
+                                       stderr=subprocess.STDOUT, check=True, timeout=60)
+                    self.assertEqual(study.gls.check_pass(d / "rtl.log", marker=study.PASS), [54] * 50)
+
     def test_zero_area_is_not_a_usable_measurement(self):
         sizes = {"ADDFX4": 2.0, "ADDHX4": 1.5, "DFFHQX1": 3.0}
         result = flow.area_summary(GATES, sizes)

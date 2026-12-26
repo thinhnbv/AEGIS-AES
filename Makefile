@@ -83,6 +83,8 @@ help:
 	@echo 'make gls-clean           - functional clean GLS on an existing Genus netlist'
 	@echo 'make report-clean        - validate and archive clean GLS outside the checkout'
 	@echo 'make compare-asic        - compare two verified GLS bundles, no simulation'
+	@echo 'make ablation-check      - verify step-9 evidence, tools and study inputs (no license)'
+	@echo 'make ablation            - sequential leave-one-out area study with Genus and Icarus'
 	@echo 'make asic-compare        - sequential clean + golden GLS and comparison, no synthesis'
 	@echo 'make gls-golden          - simulate a Genus netlist with Icarus (RUN_DIR, CELL_MODEL)'
 	@echo 'make report-golden       - archive the validated GLS run and metrics outside build/ (GLS_DIR)'
@@ -136,6 +138,14 @@ gls-golden report-golden:
 	@$(PYTHON) scripts/gls_golden.py $@
 asic-golden:
 	@$(PYTHON) scripts/gls_golden.py $@ $(GENUS_FLAGS)
+
+.PHONY: ablation-check ablation
+ablation-check ablation:
+	$(if $(filter-out clean,$(CASE)),$(error $@ requires CASE=clean))
+	$(if $(filter-out typical,$(CORNER)),$(error $@ requires CORNER=typical))
+	$(if $(filter-out 10 10.0,$(PERIOD_NS)),$(error $@ requires PERIOD_NS=10))
+	$(if $(filter 1,$(NO_LEF)),$(error $@ requires LEF))
+	@nice -n 10 $(PYTHON) -u scripts/monitor_ablation.py $(if $(filter ablation-check,$@),--check)
 
 .PHONY: gls-clean report-clean compare-asic asic-compare
 gls-clean report-clean:

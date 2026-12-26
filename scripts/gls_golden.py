@@ -78,9 +78,10 @@ def check_genus(run, top=TOP):
     return meta, actual
 
 
-def check_pass(log, top=TOP, legacy=False):
+def check_pass(log, top=TOP, legacy=False, *, marker=None):
     text = log.read_text(errors="replace")
-    marker = CLEAN_PASS if top == CLEAN_TOP else PASS
+    if marker is None:
+        marker = CLEAN_PASS if top == CLEAN_TOP else PASS
     if ([s for s in text.splitlines() if s.startswith("[PASS]")] != [marker]
             or re.search(r"^\s*(?:FATAL|ERROR):", text, re.M | re.I)):
         raise ValueError(f"Expected exactly one clean 50-result PASS in {log}")
