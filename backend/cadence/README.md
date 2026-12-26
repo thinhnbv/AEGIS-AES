@@ -583,6 +583,10 @@ Một lượt cần đúng 50 kết quả và 50 latency khớp từng block v�
 netlist đó ở bước 11. Clean còn kiểm tra cảnh báo RED, reset và các
 chân security. Tổng 600 kết quả là 12 lần chạy **cùng 50 vector**.
 Các nhãn `fast` và `slow` ở cột model chỉ chọn file Verilog.
+Hai file có thể trùng nội dung. Vẫn chạy từng đường dẫn để lưu log riêng.
+Trong `study.json`, đọc `unique_model_count` và `unique_netlist_model_pairs`
+để đếm nội dung thực sự khác nhau theo SHA-256. Hai lượt trùng hash
+netlist và model chỉ là phép lặp.
 Icarus dùng `-gno-specify -Ttyp`, không SDF. Kết quả chỉ kiểm tra chức năng
 trên các vector này. Cần đánh giá riêng timing, RC, diện tích và power
 khi đổi LEF hoặc Liberty.
