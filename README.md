@@ -22,6 +22,11 @@ With both mapped netlists available, `make asic-compare` runs sequential Clean
 and Golden functional GLS, archives both and compares measured latency and QoR.
 See [steps 7–9](backend/cadence/README.md#compare) for individual targets and checks.
 
+[Step 10](backend/cadence/README.md#ablation) measures the change in mapped
+cell area when omitting one monitor at a time. With the verified step-9
+bundles, run `make ablation-check && make -j1 ablation` on the lab host.
+The five area differences are conditional and cannot be added together.
+
 ## How it works
 
 ```

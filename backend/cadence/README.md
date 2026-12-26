@@ -2,6 +2,7 @@
 
 **Bước 6 của roadmap ASIC** nằm ở [phần AEGIS-AES Clean](#clean).
 **Bước 7–9 của roadmap ASIC** nằm ở [phần GLS và so sánh](#compare).
+**Bước 10** đo [chi phí diện tích của từng monitor](#ablation).
 Các mục 1–8 đầu trang hướng dẫn riêng cho Golden.
 
 Nếu đã tổng hợp thành công, chuyển thẳng đến [bước 6](#gls).
@@ -405,3 +406,79 @@ Fmax từ slack. PASS của phép so sánh chỉ xác nhận dữ liệu có th�
 Đọc riêng slack, TNS và số path vi phạm. Diện tích cell là ước lượng pre-layout
 cho toàn thiết kế gồm cả wrapper. Chưa đo power, chưa tách chi phí từng monitor.
 Giữ các gói trong lab, không đưa log, netlist hoặc file công nghệ lên GitHub.
+
+<a id="ablation"></a>
+
+## Bước 10 của roadmap ASIC — Monitor Ablation Study
+
+Câu hỏi cần đo là diện tích cell của **toàn thiết kế** thay đổi bao nhiêu
+khi lần lượt bỏ một monitor khỏi bản Clean. Mỗi phép đo bắt đầu từ cùng
+một bản Clean đầy đủ. Dòng `none` dùng trực tiếp kết quả Clean đã xác minh
+ở bước 9. Năm dòng còn lại là năm lần tổng hợp riêng.
+
+### Chạy tại lab
+
+Dùng checkout Git sạch, gói so sánh ở bước 9 cùng hai gói nguồn Golden và
+Clean. Giữ nguyên các gói đó, mã nguồn và checkout cho tới khi kết thúc.
+
+```bash
+cd /home/thinh_work/AEGIS-AES-genus
+git status -sb
+make ablation-check && make -j1 ablation
+```
+
+`ablation-check` kiểm tra checksum của các gói, RTL, filelist, Tcl, SDC,
+testbench, vector, Liberty, LEF và model cell. Nó kiểm tra Icarus và tìm
+Genus trên PATH mà chưa mượn license. Mặc định lấy gói từ
+`../AEGIS-AES-evidence/comparison/last_run.txt`. Để chọn gói khác, truyền
+`COMPARISON_DIR` bằng đường dẫn tuyệt đối đến thư mục chứa `comparison.json`
+cho cả hai lệnh. Chỉ dùng `CASE=clean`, `CORNER=typical`, `PERIOD_NS=10` và LEF.
+
+[Script](../../scripts/monitor_ablation.py) chạy tuần tự với `nice -n 10`,
+khóa riêng cho study, tối đa 45 phút cho mỗi lệnh Genus. Từng lượt chạy
+RTL → Genus → functional GLS. Genus dùng cùng thư viện GPDK045, SDC và
+các bước tối ưu như Clean. Script kiểm tra phiên bản Genus, hierarchy khi
+elaborate, clock, số cell và đối chiếu diện tích với LEF. Nó chỉ tạo top
+đo diện tích và testbench trong thư mục riêng, giữ nguyên RTL của repo.
+
+Cả RTL và GLS dùng Icarus, kiểm tra 50 kết quả ở cổng ngoài và so latency
+từng block với Clean. Khi đo RED, testbench kiểm tra trạng thái yên lặng
+ở phép thử trước reset. Với bốn lượt còn lại, giữ kiểm tra cảnh báo RED
+như bước 7. GLS dùng `-gno-specify -Ttyp`, không có SDF. Phạm vi kiểm tra
+là giao dịch AES trên tập vector đã chọn. Chưa đánh giá hiệu quả bảo vệ,
+power, tương đương hình thức hoặc timing sau layout.
+
+### Xác minh và đọc evidence
+
+Chép lại `STUDY_DIR` được in khi bắt đầu. Sau khi thấy `[PASS]`, đối chiếu
+đường dẫn đó với kết quả của `echo` dưới đây. Nếu có nhiều lần chạy, dùng
+đúng `STUDY_DIR` của lần cần xem.
+
+```bash
+BASE=/home/thinh_work/AEGIS-AES-evidence/ablation
+D=$(cat "$BASE/last_run.txt") && echo "$D"
+(cd "$D" && sha256sum --quiet -c SHA256SUMS && cat ablation.csv)
+```
+
+`last_run.txt` chỉ cập nhật sau khi đủ năm lượt và xác minh checksum.
+`last_attempt.txt` trỏ đến lần gần nhất đã tạo thư mục, kể cả khi chưa xong.
+Xem `study.json` để biết commit, điều kiện, trạng thái và những lượt đã xong.
+`reference.json` lưu dữ liệu so sánh bước 9. Mỗi thư mục con có đầu vào
+được sinh, log RTL và GLS, log Genus, báo cáo, netlist, SDC, `result.json`
+và `SHA256SUMS`. Nếu bị ngắt, giữ nguyên thư mục để chẩn đoán. Chạy lại tạo
+thư mục mới. Giữ toàn bộ evidence tại lab.
+
+| Cột trong `ablation.csv` | Diễn giải |
+| --- | --- |
+| `omitted` | Monitor được bỏ trong lần tổng hợp này. `none` là Clean đầy đủ. |
+| `cell_area_um2` | Tổng diện tích standard cell sau mapping, đơn vị µm². |
+| `saved_um2` | Diện tích Clean trừ diện tích bản thử. Giá trị âm nghĩa là bản thử lớn hơn. |
+| `saved_pct_clean` | 100 × `saved_um2` / diện tích Clean. |
+| `overhead_pct_golden` | 100 × (diện tích bản thử / diện tích Golden − 1). |
+| `setup_slack_ps`, `tns_ps`, `violating_paths` | Setup pre-layout. Đọc riêng các cột này kể cả khi GLS đạt. |
+
+**Không cộng năm chênh lệch.** Genus tối ưu lại cả thiết kế và có thể
+chia sẻ logic giữa các khối. Phép đo KLG vẫn tính một thanh ghi để giữ
+thời điểm trả kết quả. Phép đo ORC bao gồm thay đổi xử lý tham chiếu trong
+KLG. Vì vậy mỗi dòng là chi phí biên trong cấu hình đang xét. Chênh lệch
+nhỏ cần được kiểm tra độ lặp lại trước khi xếp hạng.
